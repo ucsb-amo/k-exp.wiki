@@ -10,6 +10,6 @@ To run an experiment from the dashboard, it must be located in `k-exp/exp/experi
 Find your experiment in the list under the "Explorer" tab in the Dashboard. Note that it will appear as the name of the class you defined as your experiment, not as the file name.
 
 # From command line
-For now, we should mostly only use this for learning or troubleshooting.
+For now, we should mostly only use this for learning or troubleshooting. Command line running does not provide access to the data saving features that Dashboard natively provides.
 
 You can run an experiment by opening Terminal in the directory that contains the experiment file, and running `artiq_run {my_expt}.py`.
