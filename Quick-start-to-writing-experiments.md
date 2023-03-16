@@ -38,11 +38,13 @@ class MyExperiment(EnvExperiment, Base):
 
 For details on what is provided by the `Base` class, see [the corresponding wiki page](https://github.com/ucsb-amo/k-exp/wiki/The-Base-class)
 
-# Devices and `device_db.py`
+# Devices and the device database
 The control system hardware has a bunch of cards plugged into a core device (the processor in the Kasli card).
 
-Our control system hardware came with a python file called `device_db.py`, which is a python dictionary containing information about the devices in the crate. Every device has an entry in that dictionary. There are entries for every input/output on the crate, and additional entries for devices which are entirely internal to the control system but that you might want to control.
+Our control system hardware came with a python file called `device_db.py`, which is a python dictionary containing information about the devices in the crate. We call this the device database. 
 
+Every device has an entry in the device database. There are entries for every input/output on the crate, and additional entries for devices which are entirely internal to the control system but that you might want to control.
+ 
 The entry in `device_db` for a given device contains a lot of information, but the main things we care about are the **key** for the device (a string which uniquely identifies the device) and the **class** associated with the device (which contains methods and attributes we will use to control the device).
 
 Here is a snippet of `device_db` for a TTL channel:
