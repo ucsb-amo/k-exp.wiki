@@ -55,7 +55,7 @@ device_db["ttl4"] = {
 }
 ```
 
-## Device drivers
+## Getting device drivers
 Whenever we want to control a device on a given card, we need the experiment to look up the class associated with that device so that we can use its built-in methods for controlling the device. This is accomplished by the `get_device()` method of our experiment class (provided by `EnvExperiment`). It takes in the key for a given device, looks it up in the artiq installation, and returns an instance of the device's associated class.
 
 Obtaining device drivers must be done during the `build()` phase of an experiment.
@@ -80,4 +80,56 @@ You can also obtain device drivers for a device with key "key" using `setattr_de
 
 However, since the object (`self.key`) is not explicitly assigned in the script, you will not have autocomplete or syntax highlighting for the `self.key` object. This is annoying, so I recommend always using `get_device()`.
 
+# Kernel functions
+The code in the `run()` phase of an experiment is compiled, then executed on the control system hardware. In order to indicate that a particular function is to be executed on the control hardware, we label the function with a decorator called `kernel`. This looks like:
 
+```python
+@kernel
+def run(self):
+    ...
+```
+
+You must label **any** function which will execute on the control system with this decorator. Thus, if you are breaking your `run()` phase into sub-sequences, each in their own functions, add the `kernel` decorator to each.
+
+We say that a function with this decorator is a kernel -- that is, it is a function which executes on the control system hardware (rather than on the control PC).
+
+## RPC functions
+It is possible to run functions during the `run()` phase which do something which doesn't happen on the control system. An example is setting some parameter of a camera, which involves communicating over USB with the control computer (not the control system hardware). To indicate that a function called within a kernel should instead run on the control PC, use the `rpc` (Remote Procedure Call) decorator. We say that this function is an RPC.
+
+```python
+@rpc
+def myfunc():
+    ...
+
+@kernel
+def run(self):
+    self.myfunc()
+```
+
+If an RPC returns a value, because that value will be returned in a kernel and thus be dealt with by the control system itself, the restrictions of the control system's compiled language requires that you explicitly specify the type (class) of the object returned by the RPC. The return types supported in a kernel are listed [in the artiq manual here](https://m-labs.hk/artiq/manual/compiler.html).
+
+For example, suppose our rpc function `myfunc()` returns a float. We would write:
+
+```python
+@rpc
+def myfunc() -> TFloat:
+    ...
+    return thefloat
+
+@kernel
+def run(self):
+    x = self.myfunc()
+```
+
+A failure to specify the output class of an RPC, or returning a class which is not supported, will cause an exception to be thrown.
+
+## async functions
+Calling an RPC will cause the control system to wait for it to finish executing. If you want a function to be run in a kernel, and then want the control sequence to carry on without waiting for the RPC to finish, use the `async` flag for the `rpc` decorator:
+
+```python
+@rpc(flags={"async"})
+def myfunc():
+    ...
+```
+
+An example of when this would be useful is when setting up a camera to wait for triggers. We want the camera to be waiting for triggers, grabbing images, and assigning them to an array during the whole experiment, and obviously don't want to wait for that to stop before starting the experiment.
