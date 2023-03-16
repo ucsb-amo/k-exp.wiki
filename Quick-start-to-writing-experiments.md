@@ -4,10 +4,11 @@ An ARTIQ experiment is a python file that defines a single class -- this class w
 
 The experiment always must inherit from `EnvExperiment`, which is provided by `artiq.experiments`. Import everything from `artiq.experiments` and define the class, naming it whatever you want.
 
-In order to standardize certain variable names to standardize analysis code, avoid errors during code duplication, and other inconveniences, all experiments will also inherit from `Base`, provided by `kexp.experiments.base.base`. 
+In order to standardize certain variable names to standardize analysis code, avoid errors during code duplication, and other inconveniences, all experiments will also inherit from `Base`, provided by `kexp.base.base`. 
 
 ```python
 from artiq.experiment import *
+from kexp.base.base import Base
 
 class MyExperiment(EnvExperiment, Base):
     ...
@@ -30,6 +31,7 @@ The `Base` class, via its own methods and those it inherits from the other class
 
 ```python
 from artiq.experiment import *
+from kexp.base.base import Base
 
 class MyExperiment(EnvExperiment, Base):
     def build(self):
@@ -70,6 +72,7 @@ Here is an example of getting the device drivers for the core device and a TTL c
 
 ```python
 from artiq.experiment import *
+from kexp.base.base import Base
 
 class MyExperiment(EnvExperiment, Base):
     def build(self):
