@@ -82,6 +82,9 @@ You can also obtain device drivers for a device with key "key" using `setattr_de
 
 However, since the object (`self.key`) is not explicitly assigned in the script, you will not have autocomplete or syntax highlighting for the `self.key` object. This is annoying, so I recommend always using `get_device()`.
 
+### Documentation for device classes
+To see what functions are provided by a given device class, start by looking at the device database entry for that device. Note the value of "class" -- this is the name of the class which contains the functions that control your device. You can then look up that class in the [artiq manual section on device drivers](https://m-labs.hk/artiq/manual/core_drivers_reference.html), or by looking in the source code for the artiq installation.
+
 # Kernel functions
 The code in the `run()` phase of an experiment is compiled, then executed on the control system hardware. In order to indicate that a particular function is to be executed on the control hardware, we label the function with a decorator called `kernel`. This looks like:
 
