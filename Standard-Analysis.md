@@ -1,6 +1,6 @@
 # Data
 
-Data is stored as hdf5 files on the Citadel (`Z:\PotassiumData\results`) They can be read using HDF5Viewer to see the contents graphically, or by opening the file using the python module h5py.
+Data is stored as hdf5 files on the Citadel (`Z:\PotassiumData\results`). They can be read using HDF5Viewer to see the contents graphically, or by opening the file using the python module h5py.
 
 # Saving variables to data file
 
