@@ -1,6 +1,6 @@
 The artiq class for controlling DDS channels leaves a lot to be desired. There are two classes provided in `kexp` which help with dealing with DDS channels.
 
-### `DDS` ([source](https://github.com/ucsb-amo/k-exp/blob/main/kexp/control/artiq/DDS.py))
+# `DDS` class ([source](https://github.com/ucsb-amo/k-exp/blob/main/kexp/control/artiq/DDS.py))
 This is provided in `kexp.contol.artiq.DDS`. It has attributes for storing information about the DDS channel:
 * `urukul_idx`
 * `ch`
@@ -15,7 +15,7 @@ The useful methods are:
 * `on`/`off`: turns the dds channel rf switch on/off
 * `detuning_to_frequency`: returns the DDS setting which results in the detuning (units of linewidths) given as an argument. Requires the aom order to have been specified, which is taken care of by `dds_frame` (see next section).
 
-### `dds_frame` ([source](https://github.com/ucsb-amo/k-exp/blob/main/kexp/config/dds_id.py))
+# `dds_frame` class ([source](https://github.com/ucsb-amo/k-exp/blob/main/kexp/config/dds_id.py))
 This class is located in `kexp.config.dds_id`. It is basically a container to store `DDS` objects.
 
 This file is where we manually associate each DDS with the variable we will use to call it in an artiq experiment, as well as the AOM order which is coupled for each DDS. This information is of course just based on how we plug in and couple the AOMs, so inputting this information correctly is critical.
