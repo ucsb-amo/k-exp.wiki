@@ -16,3 +16,12 @@ The useful methods are:
 * `detuning_to_frequency`: returns the DDS setting which results in the detuning (units of linewidths) given as an argument. Requires the aom order to have been specified, which is taken care of by `dds_frame` (see next section).
 
 ### `dds_frame`
+This class is located in `kexp.config.dds_id`. 
+
+This is where we manually associate each DDS with the variable we will use to call it in an artiq experiment, as well as the AOM order which is coupled for each DDS. This information is of course just based on how we plug in and couple the AOMs, so inputting this information correctly is critical.
+
+The lines in `__init__` where the AOM orders are recorded and the DDS channels are matched up with variables need to be updated any time an AOM is installed (or moved from one channel to another, or recoupled to a different order).
+
+An object of this class is instantiated in `devices.__init__()` and stored as `self.dds`. This object has an attribute for every DDS channel. Use autocomplete to your advantage here -- type `self.dds` and a list of the assigned DDS channels will pop up.
+
+Since `Base` inherits from `devices`, and all our experiments inherit from `Base`, as long as you initialize `Base` in your experiment (`Base.__init__(self)`) you will have access to the AOMs by their names defined in `dds_frame`.
