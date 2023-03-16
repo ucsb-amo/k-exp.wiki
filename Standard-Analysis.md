@@ -19,7 +19,11 @@ def analyze(self):
 
 # Standard analysis
 
-The current default analysis is performed by running `analyze_and_save_absorption_images(self)`. This associates the atom, light, and dark images and computes the ODs, summedODx/y, and saves them to file.
+The current default analysis is performed by running `analyze_and_save_absorption_images(self)` (provided by `kexp.analysis.image_processing.compute_ODs`. 
+
+This associates the atom, light, and dark images and computes the ODs, summedODx/y, and saves them to file.
+
+Also in `compute_ODs.py`, you can find functions for computing the ODs without saving them to file. This is useful for putting together external analysis code.
 
 # Further analysis
 
