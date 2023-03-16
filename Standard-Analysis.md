@@ -14,7 +14,6 @@ def analyze(self):
 To save the contents of `self.params`, use its `params_to_dataset` method:
 ```python
 def analyze(self):
-    self.set_dataset("variable_name_in_file",var)
     self.params.params_to_dataset(self)
 ```
 
