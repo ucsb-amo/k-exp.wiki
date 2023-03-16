@@ -2,6 +2,8 @@ For various reasons (avoiding errors during code duplication, standardizing anal
 
 From `Base`:
 * `params`: an `ExptParams` object (`kexp.config.expt_params` - [source](https://github.com/ucsb-amo/k-exp/blob/main/kexp/config/expt_params.py)).
+    * Variables which are used (nearly) every run are defined in the source file. 
+    * Other variables can be assigned as attributes in your experiment file.
 * `camera`: an instance of the camera object, right now `BaslerUSB`.
 * `images`: an empty array to store images in.
 * `image_timestamps`: an empty array to store image timestamps in.
