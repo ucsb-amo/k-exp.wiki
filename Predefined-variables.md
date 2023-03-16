@@ -34,8 +34,3 @@ From `mot`:
 * `switch_d2_2d` / `switch_d2_3d` / `switch_d1_3d`: Takes either 1 or 0 as an argument. Switches both AOMs in each group either on (1) or off (0).
 * `switch_mot_magnet`: Takes either 1 or 0 as an argument. Switches the magnet either on (1) or off (0). 
     * As of 2023-03-16, this is done by snapping off the analog control voltage. This will eventually be done via MOSFET and an TTL.
-* `load_mot(t)`: Turns on the MOT magnet, D2 3D AOMs, and push beam AOM. Delays time `t`.
-* `kill_mot(t)`: Turns off D2 3D AOMs and push beam AOM. Delays time `t`.
-* `load_2D_mot(t)`: Turns on the D2 2D AOMs. Delays time `t`.
-* `release_mot`: Turns off the D2 (3D and 2D) and push beam AOMs, and the MOT magnet.
-    * As of 2023-03-16, this is done by snapping off the analog control voltage. This will eventually be done via MOSFET and 
