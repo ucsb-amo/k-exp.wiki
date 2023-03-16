@@ -19,7 +19,7 @@ For a list of variables and methods provided by `Base` and its parent classes, s
 ## Base parent classes ("subclasses")
 `Base` inherits from the base subclasses. These are stored in `kexp.base.sub`. The base subclasses are where we define variables and functions that will be reused in (nearly) every experiment. The base subclasses created so far are:
 * `devices`
-* `mot`
+* `cooling`
 * `image`
 
 ### Base subclass: `devices`
