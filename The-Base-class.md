@@ -27,8 +27,8 @@ This is where we assign devices to variables and get their drivers. We can also 
 
 Some devices will have wrapper classes which extend their functionality, and those wrapper classes might handle the assignment of variable names themselves. This is currently the case for DDS channels, which are handled by the `dds_frame` class in `kexp.config.dds_id`.
 
-### Base subclass: `mot`
-This provides a set of commonly used functions for making a MOT, including switching the magnets on/off and switching on/off groups of AOMs.
+### Base subclass: `cooling`
+This provides a set of commonly used functions for making a MOT and other operations relating to cooling light, including switching the magnets on/off and switching on/off groups of AOMs.
 
 ### Base subclass: `image`
 Provides functions to trigger an image from the camera with the appropriate pretrigger, or pulse the imaging light.
