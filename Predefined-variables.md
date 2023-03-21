@@ -25,6 +25,7 @@ From `devices`:
 * `dds_list`: a python list containing all the dds objects above (for easy iteration over all DDS channels in kernel). If not iterating over all DDS channels, just call the `DDS` object `self.dds.{dds_name}` directly.
 * `dac_ch_3Dmot_current_control`: the channel number on the DAC that controls the 3D MOT current.
 * `ttl_camera`: the TTL channel which triggers the camera.
+* `init_kernel()`: to be run at the start of a `run()` sequence. Initializes all DDS channels (and their CPLDs), the Zotino, performs a core reset, and a break_realtime.
 
 From `image`:
 * `pulse_imaging_light(t)`: pulses the imaging AOM for time `t`.
