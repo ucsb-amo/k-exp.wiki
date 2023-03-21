@@ -10,8 +10,8 @@ This is provided in `kexp.contol.artiq.DDS` ([source](https://github.com/ucsb-am
 * Others containing information from or derived from the device database (mostly unused).
 
 The useful methods are:
-* `init_dds`: initializes the dds channel and the associated cpld channel.
 * `set_dds`: sets the dds device to the given frequency and attenuation, and updates the corresponding attributes. If a frequency or attenuation are not supplied as an argument, sets the dds to the values stored in the corresponding attributes (`self.freq_MHz` and `self.att_dB`).
+    * If the supplied frequency is zero, turns the dds off. Does **not** turn on the dds channel. Call `on` explicitly.
 * `on`/`off`: turns the dds channel rf switch on/off
 * `detuning_to_frequency`: returns the DDS setting which results in the detuning (units of linewidths) given as an argument. Requires the aom order to have been specified, which is taken care of by `dds_frame` (see next section).
 
