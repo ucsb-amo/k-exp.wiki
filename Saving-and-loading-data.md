@@ -61,6 +61,12 @@ Our data is saved using the `save_data` method of the `kexp.util.data.data_vault
 
 Data is saved as .hdf5 files on the Citadel (`Z:\PotassiumData`) containing the images, parameters, and run info. This is pretty barebones, but is easily human readable using HDF5Viewer to see the contents graphically, or by opening the file using the python module h5py.
 
-# Further analysis
+# Data loading and analysis
 
-The set of standard analysis functions, and how they are implemented will be developed over time. For now, use Jupyter notebooks in `k-jam/analysis` to do more specific analysis.
+The hdf5 objects load quickly from file, but are not well organized, especially in the case of runs with 2D scans. To deal with this, we have the `kexp.analysis.base_analysis.Atomdata` class, and an associated `load_atomdata` function.
+
+The purpose of `load_atomdata` is to pull data from an hdf5 file and construct it into a useful form -- the `Atomdata` -- and additionally to compute useful things from the data like ODs, fits to the data, atom number, etc. For n-dimensional scans, each attribute of the atomdata has `n+d` axes for `d` dimensional data (where floats or int have `d=0`). Thus a scan over two independent variables `xvar1` and `xvar2` will have `Atomdata.OD` of shape `(len(xvar1),len(xvar2),px,py)`, where the OD has `px` by `py` pixels.
+
+The loading process and associated analysis is very quick, so I am not that concerned about having it happen every time we want to access data. This has the added benefit of reanalyzed data updating alongside our analysis code.
+
+For now, we use Jupyter notebooks in `k-jam/analysis` to do the post-run analysis while we run the machine. For 1D scans, use `k-jam/analysis/tof_thermometry_pickle.ipynb`, and for 2D scans, use `k-jam/analysis/tof_temp_optimize.ipynb`.
