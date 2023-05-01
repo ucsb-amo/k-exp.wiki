@@ -1,5 +1,3 @@
-Data is stored as hdf5 files on the Citadel (`Z:\PotassiumData`). They can be read using HDF5Viewer to see the contents graphically, or by opening the file using the python module h5py.
-
 # Specifying independent variables ("xvars")
 
 The independent variables for a given experiment must be stored in the `ExptParams` object. 
@@ -40,11 +38,17 @@ class myExperiment(EnvExperiment, Base):
                 # your experiment here
 ```
 
+# Run info
+
+Useful information about each run is stored in the `RunInfo` class. This is automatically created as the `run_info` attribute of an experiment during `Base.__init__`.
+
+It is very useful if the user specifies the `_run_description` attribute of the run info as part of their experiment. This should be a short string which specifies what the purpose of that run is, so that it can easily be located or understood at a later date.
+
 # How we save data
 
 Our data is saved using the `save_data` method of the `kexp.util.data.data_vault.DataSaver` class. As part of `Base.__init__`, a `DataSaver` object is created as an attribute `ds` of the experiment class. To save data from a given experiment, call `self.ds.save_data(self)` in `analyze`.
 
-
+Data is saved as .hdf5 files on the Citadel (`Z:\PotassiumData`) containing the images, parameters, and run info. This is pretty barebones, but is easily human readable using HDF5Viewer to see the contents graphically, or by opening the file using the python module h5py.
 
 # Further analysis
 
