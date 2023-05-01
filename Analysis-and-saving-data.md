@@ -44,6 +44,17 @@ Useful information about each run is stored in the `RunInfo` class. This is auto
 
 It is very useful if the user specifies the `_run_description` attribute of the run info as part of their experiment. This should be a short string which specifies what the purpose of that run is, so that it can easily be located or understood at a later date.
 
+```python
+from artiq.experiment import *
+from kexp import Base
+
+class tof(EnvExperiment, Base):
+
+    def build(self):
+        Base.__init__(self)
+        self.run_info._run_description = "gm tof"
+```
+
 # How we save data
 
 Our data is saved using the `save_data` method of the `kexp.util.data.data_vault.DataSaver` class. As part of `Base.__init__`, a `DataSaver` object is created as an attribute `ds` of the experiment class. To save data from a given experiment, call `self.ds.save_data(self)` in `analyze`.
