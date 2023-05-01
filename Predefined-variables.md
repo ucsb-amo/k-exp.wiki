@@ -26,12 +26,19 @@ From `devices`:
 * `dds_list`: a python list containing all the dds objects above (for easy iteration over all DDS channels in kernel). If not iterating over all DDS channels, just call the `DDS` object `self.dds.{dds_name}` directly.
 * `dac_ch_3Dmot_current_control`: the channel number on the DAC that controls the 3D MOT current.
 * `ttl_camera`: the TTL channel which triggers the camera.
+* `ttl_magnets`: the TTL channel which controls the MOSFET on state.
 
 From `image`:
 * `pulse_imaging_light(t)`: pulses the imaging AOM for time `t`.
 * `trigger_camera()`: pretriggers the camera (using `ttl_camera`) so that the exposure begins at the current position of the timeline cursor ("now").
 
-From `mot`:
+From `cooling`:
 * `switch_d2_2d` / `switch_d2_3d` / `switch_d1_3d`: Takes either 1 or 0 as an argument. Switches both AOMs in each group either on (1) or off (0).
-* `switch_mot_magnet`: Takes either 1 or 0 as an argument. Switches the magnet either on (1) or off (0). 
-    * As of 2023-03-16, this is done by snapping off the analog control voltage. This will eventually be done via MOSFET and an TTL.
+* `set_magnet_current`: sets the analog control voltage to the MOT/Feshbach magnets.
+* Cooling sequences: all of these have arguments corresponding to the beam detunings and AOM amplitudes. If none are specified, default values from the params file are used.
+    * `mot`
+    * `cmot_d2`: we don't currently use this
+    * `cmot_d1`
+    * `gm`
+    * `gm_ramp`: uses the AO RAM profiles specified in `devices.gm_ramp_setup`
+    * `mot_observe`: sets the system back to a steady mot load state, with D1 off.
