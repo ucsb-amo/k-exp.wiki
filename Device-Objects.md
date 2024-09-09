@@ -14,9 +14,18 @@ The frame objects are themselves instantiated as attributes of the experiment in
 
 # Adding new devices
 
-# DDS
+## DDS
 * Go to `k-exp\kexp\config\dds_id.py`
 * At the top, make sure the value of `N_uru` is accurate (the total number of urukul cards we are using). If not, increase it so that it is accurate. This will only need to be changed when the control system is expanded with new Urukul cards.
 * Add a new line under the lines containing `dds_assign`. Your new line should be of the format `self.{your_aom_name} = self.dds_assign(urukul_idx,ch_idx)`.
     * When choosing a new name, choose something descriptive.
     * See docstring for default arugments. Important ones are connecting a DAC channel (support for Shuttler channels to be added in the future) with `dac_ch_vpd`, default DDS amplitude with `default_amp`, and `ao_order` for automatic frequency to detuning conversion.
+
+## TTL
+* Similar to DDS, but use `k-exp\kexp\config\ttl_id.py`.
+
+## DAC (Zotino)
+* Similar to DDS, but use `k-exp\kexp\config\dac_id.py`.
+
+## Shuttler
+* Similar to DDS, but use `k-exp\kexp\config\shuttler_id.py`.
