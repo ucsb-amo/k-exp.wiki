@@ -34,7 +34,7 @@ from artiq.experiment import *
 from kexp.base.base import Base
 
 class MyExperiment(EnvExperiment, Base):
-    def build(self):
+    def prepare(self):
         Base.__init__(self)
 ```
 
@@ -75,7 +75,7 @@ from artiq.experiment import *
 from kexp.base.base import Base
 
 class MyExperiment(EnvExperiment, Base):
-    def build(self):
+    def prepare(self):
         Base.__init__(self)
 
         self.core = self.get_device("core")
@@ -83,9 +83,7 @@ class MyExperiment(EnvExperiment, Base):
 ```
 
 ### `get_device()` vs `setattr_device()`
-You can also obtain device drivers for a device with key "key" using `setattr_device("key")`. The difference is that the `setattr_device()` function does not return anything -- it instead creates an attribute for the experiment `self.key`. You can then access methods of the device as usual, `self.key.a_method()`. 
-
-However, since the object (`self.key`) is not explicitly assigned in the script, you will not have autocomplete or syntax highlighting for the `self.key` object. This is annoying, so I recommend always using `get_device()`.
+You can also obtain device drivers for a device with key "key" using `setattr_device("key")`. The difference is that the `setattr_device()` function does not return anything -- it instead creates an attribute for the experiment `self.key`. You can then access methods of the device as usual, `self.key.a_method()`. However, since the object (`self.key`) is not explicitly assigned in the script, you will not have autocomplete or syntax highlighting for the `self.key` object. This is annoying, so I recommend always using `get_device()`.
 
 ### Documentation for device classes
 To see what functions are provided by a given device class, start by looking at the device database entry for that device. Note the value of "class" -- this is the name of the class which contains the functions that control your device. You can then look up that class in the [artiq manual section on device drivers](https://m-labs.hk/artiq/manual/core_drivers_reference.html), or by looking in the source code for the artiq installation.
@@ -104,7 +102,7 @@ You must label **any** function which will execute on the control system with th
 We say that a function with this decorator is a kernel -- that is, it is a function which executes on the control system hardware (rather than on the control PC).
 
 ## RPC functions
-It is possible to run functions during the `run()` phase which do something which doesn't happen on the control system. An example is setting some parameter of a camera, which involves communicating over USB with the control computer (not the control system hardware). To indicate that a function called within a kernel should instead run on the control PC, use the `rpc` (Remote Procedure Call) decorator. We say that this function is an RPC.
+It is possible to run functions during the `run()` phase which do something which doesn't happen on the control system. An example is setting some parameter of a camera, which involves communicating over USB with the control computer (not the control system hardware). To indicate that a function called within a kernel should instead run on the control PC, you can use the `rpc` (Remote Procedure Call) decorator. We say that this function is an RPC. (You can also leave the function undecorated -- by default, the compiler will interpret it as an RPC).
 
 ```python
 @rpc
@@ -115,6 +113,42 @@ def myfunc():
 def run(self):
     self.myfunc()
 ```
+
+### Timely RPC execution
+
+It is important to note that when the control system is running through the `run` method, it is executing each line to _schedule_ the written event. In order to ensure that these real-time (real-time-input-output, RTIO) events are executed on time, the scheduling necessarily must happen before the scheduled execution time. When the control system encounters an RPC, though, the host (the control PC) is commanded to execute the RPC immediately -- not at the position of the timeline cursor.
+
+For example, the following code will execute the RPC immediately upon running, instead of after the 1 second delay.
+
+```python
+@rpc
+def myrpc(self):
+    print('this will print on time')
+
+@kernel
+def run(self):
+    self.core.reset()
+    delay(1*s)
+    self.myrpc()
+```
+
+If you want to make sure your RPC occurs on time, you must wait to execute the RPC line until the timeline cursor is at the current time.
+
+```python
+from artiq.language.core import now_mu
+
+@kernel
+def run(self):
+    self.core.reset()
+    delay(1*s)
+
+    self.core.wait_until_mu(now_mu())
+    self.myrpc()
+```
+
+Note that the above leaves the timeline cursor in sync with real time. If you want to schedule more RTIO events after this, you must add slack so that the events have time to be scheduled and then executed on time. The appropriate amount of slack will vary, but generally you'll need to give it 3 ms or more.
+
+### Returning values from RPCs
 
 If an RPC returns a value, because that value will be returned in a kernel and thus be dealt with by the control system itself, the restrictions of the control system's compiled language requires that you explicitly specify the type (class) of the object returned by the RPC. The return types supported in a kernel are listed [in the artiq manual here](https://m-labs.hk/artiq/manual/compiler.html).
 
