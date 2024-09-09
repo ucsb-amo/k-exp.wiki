@@ -2,14 +2,14 @@ The `Base` class, via its own methods and those it inherits from the other class
 
 The source code for `Base()` can be seen [here](https://github.com/ucsb-amo/k-exp/blob/main/kexp/base/base.py).
 
-### Init Base in `build()`
-To gain access to the standardized variables and methods of the `Base` class, you should always run the initialization of the `Base` class in `build()`:
+### Setting up an experiment
+To gain access to the standardized variables and methods of the `Base` class, you should always run the initialization of the `Base` class in `prepare()`:
 
 ```python
 from artiq.experiment import *
 
 class MyExperiment(EnvExperiment, Base):
-    def build(self):
+    def prepare(self):
         Base.__init__(self)
 ```
 
