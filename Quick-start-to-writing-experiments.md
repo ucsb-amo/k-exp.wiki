@@ -40,8 +40,6 @@ class MyExperiment(EnvExperiment, Base):
 
 For details on how the `Base` class works, see [the corresponding wiki page](https://github.com/ucsb-amo/k-exp/wiki/The-Base-class).
 
-For a list of variables that are defined by the `__init__` above, see [the corresponding wiki page](https://github.com/ucsb-amo/k-exp/wiki/Predefined-variables-functions).
-
 # Devices and the device database
 The control system hardware has a bunch of cards plugged into a core device (the processor in the Kasli card).
 
