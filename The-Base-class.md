@@ -13,7 +13,7 @@ class MyExperiment(EnvExperiment, Base):
         Base.__init__(self)
 ```
 
-# Common attributes
+# Attributes quick-reference
 
 For various reasons (avoiding errors during code duplication, standardizing analysis code, oddities of how the ARTIQ compiler works), initializing the `Base` class ([here](https://github.com/ucsb-amo/k-exp/wiki/The-Base-class)) creates a bunch of attributes of the experiment with predefined names. They are:
 
