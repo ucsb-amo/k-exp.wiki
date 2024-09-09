@@ -1,4 +1,4 @@
-So you've plugged in a new device to a port on the control system, and now you want to make it work with your experiment.
+So you've plugged in a new device to a port on the Sinara control system, and now you want to make it work with your experiment.
 
 # Device objects and frame objects
 
