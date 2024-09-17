@@ -25,7 +25,7 @@ When an ARTIQ experiment is run, it will execute four methods of `EnvExperiment`
 * `analyze()`
     * Do processing of any data gathered during the experiment.
 
-# [The Base class](https://github.com/ucsb-amo/k-exp/wiki/The-Base-class)
+## [The Base class](https://github.com/ucsb-amo/k-exp/wiki/The-Base-class)
 
 The `Base` class, via its own methods and those it inherits from the other classes in `kexp.experiments.base`, defines a standard set of device variables (DDS, TTL, DAC) and array names that should be used in an experiment. To gain access to the standardized variables and methods of the `Base` class, you should always run the `__init__` of the `Base` class in `prepare()`.
 
