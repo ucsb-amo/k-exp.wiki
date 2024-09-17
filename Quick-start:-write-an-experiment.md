@@ -8,23 +8,35 @@ from kexp.base.base import Base
 
 class MyExperiment(EnvExperiment, Base):
     def prepare(self):
+        # Base init, sets up device objects + parameters
         Base.__init__(self)
+
+        # set up a scanned variable ("xvar") called 't_tof'
         self.xvar(`t_tof`, np.linspace(100,500,5)*1.e-6)
+  
         self.finish_prepare()
 
+    # define scan_kernel, which is run once per value of the xvars
     @kernel
     def scan_kernel(self):
-        self.mot()
-        self.release()
-        delay(self.params.t_tof)
-        self.abs_image()
-  
+        self.mot()                 # traps a mot (kexp.base.sub.cooling)
+        self.release()             # kills mot beams + field (kexp.base.sub.cooling)
+        delay(self.params.t_tof)   # moves the timeline cursor for time = the value of the t_tof parameter
+        self.abs_image()           # performs an absorption image
+    
+    # set up the run. the loop over xvar values happens in scan.
     @kernel
     def run(self):
         self.init_kernel()
+        self.load_2d_mot()
         self.scan()
 
-    def analyze()
+    # run the save data step after the experiment is done.
+    # I don't know how to put this stuff in a wrapper, since I want the actual path to the experiment file.
+    def analyze(self):
+        import os
+        expt_filepath = os.path.abspath(__file__)
+        self.end(expt_filepath)
         
 ```
 
