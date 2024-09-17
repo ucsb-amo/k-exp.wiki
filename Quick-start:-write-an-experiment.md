@@ -80,7 +80,25 @@ While I won't call out every method I use in the example experiment above, the `
 This method does a few things in sequence, once per value of the xvar (or per unique set of values, in the case of multiple xvars).
 
 1. Obtain the next set of xvar values to be used.
-2. Use those xvar values to compute any derived parameters (say, lists of voltages for a voltage ramp, where the voltage end point is being varied).
+2. Use those xvar values to replace the corresponding parameter values for this shot, and compute any derived parameters (say, lists of voltages for a voltage ramp, where the voltage end point is being varied).
+3. Send the updated list of params to the compiled experiment running on the hardware. This is necessary since the parameter updates and derived parameter computations have to happen on the host machine (the PC).
+5. Run any code that needs to happen between each shot (`init_scan_kernel`, overridden in `Base`).
+4. Run the next shot of the experiment (`scan_kernel`) with the updated parameters.
+5. Step to the next indices (`step_scan`) to be used to index into the xvars for the next shot.
 
+All of this is behind the scenes, with the most common exception being that one wants to modify the behavior of the `init_scan_kernel`, the code that runs between shots.
 
 ## The scan_kernel
+This is the experimental sequence, the set of operations you want to do per shot in your experiment. Here I'm loading the mot, releasing it, and waiting some time before absorption imaging. 
+
+Note that the functionalized stages (`mot`, `release`, and `abs_image`) themselves depend on parameters, and so their behavior could be modified by setting an xvar to scan over one of the relevant parameters, even though the parameters do not appear explicitly in the experiment file.
+
+For each shot, the value of `self.params.t_tof` will be different, allowing us to piece together what the cloud looks like as it expands over time after being released.
+
+# `analyze`
+
+This is always run at the end of each experiment in order to deal with some cleanup tasks, mostly involving the saving of data. 
+
+The `init_kernel` has already created the data file, then the camera GUI (`liveOD`, a separate python process) has written images into the data file.  The last thing the experiment needs to do is format the parameters so that scanned parameters have their values replaced by the lists that were scanned over as xvars. This must happen after the experiment is done, since now the compiled code has executed -- the compiler is type-safe and so gets very fussy if you try to overwrite a float as a list.
+
+Lastly, the experiment checks for the `save_data` flag -- if false, it deletes the data file (in this case, the only purpose of the data file was to do handshaking between the experiment and the camera GUI).
