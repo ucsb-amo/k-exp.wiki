@@ -4,7 +4,7 @@ A very basic experiment looks something like this:
 
 ```python
 from artiq.experiment import *
-from kexp.base.base import Base
+from kexp import Base
 
 class MyExperiment(EnvExperiment, Base):
     def prepare(self):
@@ -16,6 +16,13 @@ class MyExperiment(EnvExperiment, Base):
   
         self.finish_prepare()
 
+    # set up the run. the loop over xvar values happens in scan.
+    @kernel
+    def run(self):
+        self.init_kernel()
+        self.load_2d_mot()
+        self.scan()
+
     # define scan_kernel, which is run once per value of the xvars
     @kernel
     def scan_kernel(self):
@@ -23,13 +30,6 @@ class MyExperiment(EnvExperiment, Base):
         self.release()             # kills mot beams + field (kexp.base.sub.cooling)
         delay(self.params.t_tof)   # moves the timeline cursor for time = the value of the t_tof parameter
         self.abs_image()           # performs an absorption image
-    
-    # set up the run. the loop over xvar values happens in scan.
-    @kernel
-    def run(self):
-        self.init_kernel()
-        self.load_2d_mot()
-        self.scan()
 
     # run the save data step after the experiment is done.
     # I don't know how to put this stuff in a wrapper, since I want the actual path to the experiment file.
@@ -40,4 +40,14 @@ class MyExperiment(EnvExperiment, Base):
         
 ```
 
-You should then write your experiment-specific setup code in the `prepare` method below the `Base.__init__`. This includes things like inidicating scanned parameters, overwriting default parameters or defining temporary new parameters for this experiment, or even setting up some new device that you are testing out or only plan to use for this experiment. Once all this is done, you should finish your `prepare` method with `finish_prepare()`:
+### Inheritance and init
+All experiments start by defining the experiment as a class which inherits from `artiq.experiment.EnvExperiment` and `kexp.Base`, then running the `Base.__init__`. Note that we do not run the init for `EnvExperiment`.
+
+### Experiment setup
+You should then write your experiment-specific setup code in the `prepare` method below the `Base.__init__`. This includes things like inidicating scanned parameters, overwriting default parameters or defining temporary new parameters for this experiment, or even setting up some new device that you are testing out or only plan to use for this experiment. 
+
+Here, I've 
+
+Once all this is done, you should finish your `prepare` method with `finish_prepare()`.
+
+### The scan_kernel
