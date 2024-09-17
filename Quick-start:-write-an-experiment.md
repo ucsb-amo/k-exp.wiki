@@ -16,7 +16,7 @@ class MyExperiment(EnvExperiment, Base):
   
         self.finish_prepare()
 
-    # set up the run. the loop over xvar values happens in scan.
+    # set up the run. the loop over xvar values happens in scan. For each value of the xvar, `scan_kernel` will be run once.
     @kernel
     def run(self):
         self.init_kernel()
