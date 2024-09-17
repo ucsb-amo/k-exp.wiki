@@ -1,4 +1,6 @@
-# A skeleton of an experiment
+
+
+# A basic example experiment
 
 A very basic experiment looks something like this:
 
@@ -40,6 +42,9 @@ class MyExperiment(EnvExperiment, Base):
         
 ```
 
+
+In the following sections, I'll break down what each part of the above example experiment does, and why it is necessary.
+
 ## prepare
 
 ### Inheritance and init
@@ -64,8 +69,18 @@ This is the built-in ARTIQ method that refers to everything that will happen dur
 We do not put so much in the `run` method these days, but 2/3 of the following are mandatory.
 
 ### `init_kernel`
-This function creates the data initializes all of the hardware devices,
+This function creates the data file (where the camera GUI `liveOD` will save the images), then initializes all of the hardware devices. There are large number of keyword arguments that allow the user to disable various parts of the initialization process, in order to avoid bugs in certain testing scenarios, or avoid resetting a device that another lab member may be using. 
+
+In the case of experiments which make use of the camera (most of them -- any experiment with `save_data=True`), there is also a handshaking protocol that occurs via the data file between the camera GUI (`liveOD`) and the experiment process, which ensures both ends are ready before proceeding with the experiment.
+
+### `load_2d_mot`
+While I won't call out every method I use in the example experiment above, the `load_2d_mot` is done here in `run` (before `scan`) since we only need to turn on the 2D MOT once per run -- we have shown that it is sufficient to just kill the 2D MOT beams and the push beam between shots (leaving the field gradient on) to sufficiently suppress the atom flux.
+
+### `scan`
+This method does a few things in sequence, once per value of the xvar (or per unique set of values, in the case of multiple xvars).
+
+1. Obtain the next set of xvar values to be used.
+2. Use those xvar values to compute any derived parameters (say, lists of voltages for a voltage ramp, where the voltage end point is being varied).
 
 
-
-### The scan_kernel
+## The scan_kernel
