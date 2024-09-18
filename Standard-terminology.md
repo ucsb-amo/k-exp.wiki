@@ -5,6 +5,7 @@ I will unapologetically use the following terms throughout the wiki.
 * **shot** - a single execution of an experimental sequence corresponding to a unique set of values of the independent variables.
 * **run** - a set of shots 
 * **scan** - to change a parameter between shots
+* **ramp** - to vary a parameter in time within a shot
 * **xvar** - a parameter which is varied -- an independent variable.
 * **params** - the `kexp.ExptParams` object where our parameters are stored. Accessible within an experiment as `self.params` (or `self.p` for short).
 * **__a__ param** - a specific attribute of the `params` object corresponding to a specific parameter in the experiment.
