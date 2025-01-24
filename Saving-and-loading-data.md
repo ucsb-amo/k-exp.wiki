@@ -8,13 +8,15 @@ Our data is saved using various methods of the `kexp.util.data.data_vault.DataSa
 
 A data file is initially saved by the experiment itself as an .hdf5 file on the BananaStand (`B:\_K\PotassiumData`), an initially contains the parameters and some run information including an identifier number called "run ID". The data file is then opened by our camera GUI ('liveOD'), which places the images into the data file as they are taken.
 
-This is pretty barebones, but is easily human readable using HDF5Viewer to see the contents graphically, or by opening the file using the python module h5py.
+This is pretty barebones, but is easily human readable using HDF5Viewer to see the contents graphically, or by opening the file using the python module h5py. The website for HDF5Viewer makes you give them all sorts of information, but we have the installer in the software folder on the shared google drive.
 
 # Data loading and analysis
 
-The hdf5 objects load quickly from file, but are not well organized, especially in the case of runs with 2D scans. To deal with this, we have the `kexp.analysis.Atomdata` class, and an associated `kexp.load_atomdata` function.
+The hdf5 objects load quickly from file, but are not well organized, especially in the case of runs with 2D scans. To deal with this, we have the `kexp.analysis.atomdata` class. When you instantiate
 
-The purpose of `load_atomdata` is to pull data from an hdf5 file and construct it into a useful form -- the `Atomdata` -- and additionally to compute useful things from the data like ODs, fits to the data, atom number, etc. The dimensionality of the attributes of the atomdata will depend on the number of independent variables -- they are in general going to be hypercubes of whatever thing you've computed (atom number, OD, images, etc), with one axis per xvar. For example, a scan over two independent variables `xvar1` and `xvar2` will have `Atomdata.OD` of shape `(len(xvar1),len(xvar2),px,py)`, where the OD has `px` by `py` pixels.
+The purpose of `atomdata` is to pull data from an hdf5 file and construct it into a useful form, and additionally to compute useful things from the data like ODs, fits to the data, atom number, etc. 
+
+The dimensionality of the attributes of the atomdata will depend on the number of independent variables -- they are in general going to be hypercubes of whatever thing you've computed (atom number, OD, images, etc), with one axis per xvar. For example, a scan over two independent variables `xvar1` and `xvar2` will have `atomdata.OD` of shape `(len(xvar1),len(xvar2),px,py)`, where the OD has `px` by `py` pixels. For runs which have multiple pictures taken per shot (as there might be with dispersive or fluorescence imaging), the data will have the dimensions `(len(xvar1),len(xvar2),N_img_per_shot,px,py)`. In analysis, the image index is treated like an xvar.
 
 The loading process and associated analysis is very quick, so I am not that concerned about having it happen every time we want to access data. This has the added benefit of reanalyzed data updating alongside our analysis code.
 
