@@ -41,3 +41,46 @@ For a general device that you've connected to the LAN, you first need to solve t
     * Record the address you just used in the Tweezer LAN spreadsheet.
 * Subnet mask: `255.255.255.0`
 * Default gateway: `192.168.1.0`
+
+# Adding a new ethernet relay board
+
+We use a [RelayPro 4 channel ethernet relay](https://relaypros.com/Relay/Device/R410PL_ETHERNET) to control things which we want to operate independently of the ARTIQ state (K sources, ARTIQ PSU interrupt for remote restart, ALS beam dump flip mirror).
+
+You will need the NCD config tool, as well as some supporting files. [Download the repo from their GitHub page](https://github.com/ncd-io/NCD5500-Files).
+
+## Controlling the Relays
+
+Navigate to the webpage for the ethernet relay. Choose "Web-i" at left. Now you have buttons to control the relays.
+
+There is also python control class for dealing with the relays in `waxx.control.ethernet_relay.EthernetRelay`. This can be subclassed in the experiment repo (ex: `k-exp`) to add configuration-specific functionality.
+
+## Connecting to a new relay board
+
+* Move the jumper near the ethernet port to the "setup"/"config" position.
+* Connect the new board's ethernet to the LAN network switch.
+    * The default IP of the relay boards is 192.168.1.88. There is a note in the Tweezer LAN spreadsheet that this IP should remain reserved to avoid conflicts and make setting up new boards easier.
+
+Now you can connect to the relay board using the NCD software to configure it. To do so:
+* If you haven't already, download [the GitHub repo](https://github.com/ncd-io/NCD5500-Files) for the NCD software
+* Open the directory where you downloaded the repo
+* Open NCD config tool by running `NCDConfigurator.exe`
+* In the upper left, select the IP of the network adapter on your computer that is connected to the LAN -- this is the one with the format `192.168.1.xxx`. 
+* You should see the relay board appear in the list on the left. It will be identified by its MAC address that looks like a bunch of letters and numbers in the format `xx:xx:xx:xx:xx:xx`
+* In the right panel, choose "Use the Follow IP Address"
+* Fill in the network info:
+    * IP address: `192.168.1.xxx`
+        * `xxx` is a 3-digit number which is not yet taken by another device on the LAN.
+        * Record the address you just used in the Tweezer LAN spreadsheet.
+    * Subnet mask: `255.255.255.0`
+    * Default gateway: `192.168.1.0`
+* Click "Apply Settings" at the top-center of the window
+
+Now you can connect to the relay board by navigating to its IP in a browser from any computer connected to the LAN. The default password is "admin".
+
+## Changing button titles on the web interface
+
+Find or re-download the [NCD5500 github repo](https://github.com/ncd-io/NCD5500-Files). Navigate to the folder "html", and find the file for the relay board you have (by choosing the right number of relays). Open it in VSCode, etc, and Ctrl+F for "get_standard_ui_json". On the lines that follow, the names of the relays are defined (default: 'Relay 1', 'Relay 2', ...). You can change the name of a button on the web interface by changing those strings.
+
+To upload your changes to the board, run NCDConfigurator.exe (provided with the GitHub repo), choose the K LAN ethernet interface IP for your PC at the top left, and select your board. Under the "Connection" panel, change the "Work As" option to "3. Web-i". 
+
+At the top of the window, select "Upload", and choose the html file you just edited. The webpage will be updated when you refresh the page.
