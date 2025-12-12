@@ -12,7 +12,7 @@ The default IP of the relay boards is 192.168.1.88. You need to change the stati
 
 Note: this is the same subnet that we use for the K LAN, and things might get confusing due to address conflicts. If the computer you are on is connected to the K LAN, temporarily disable the network adapter that connects to the K ethernet switch. Remember to re-enable it after you are done.
 
-Now you can connect to the relay board using the NCD config tool. In the upper right select the IP of the network adapter the board is connected to (the one you just chose). You should see the relay board appear in the list on the left. On the right panel, choose "Use the Follow IP Address." Put in whatever you want the IP address to be on the K LAN, of the form 192.168.1.xx. Make sure it does not conflict with [existing addresses on the LAN](https://docs.google.com/spreadsheets/d/1gRtfU0dBBsubY693K4iGCGTIeKWF_l-jR2FA3E3Ch34/edit#gid=0). Same subnet mask and default gateway as before. You can leave DNS server blank.
+Now you can connect to the relay board using the NCD config tool. In the upper right select the IP of the network adapter the board is connected to (the one you just chose). You should see the relay board appear in the list on the left. On the right panel, choose "Use the Follow IP Address." Put in whatever you want the IP address to be on the K LAN, of the form 192.168.1.xx. Make sure it does not conflict with existing addresses on the LAN by consulting the spreadsheet (Tweezer Gdrive, "Spreadsheets" folder). Same subnet mask and default gateway as before. You can leave DNS server blank.
 
 Now you can connect to the relay board by navigating to its IP in a browser from a computer connected to the K LAN. The default password is "admin".
 
