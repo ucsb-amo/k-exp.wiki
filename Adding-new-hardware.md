@@ -1,0 +1,1 @@
+# [Adding a new device to the LAN](https://github.com/ucsb-amo/k-exp/wiki/Ethernet-Devices)
