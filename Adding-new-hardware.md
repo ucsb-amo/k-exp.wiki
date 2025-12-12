@@ -37,7 +37,7 @@ You need to make sure that the network adapter for your device is set to have an
 ### For a device which will be controlled over the LAN
 
 <details>
-<summary> Detailed instructions </summary>
+<summary> **General device setup instructions** </summary>
 
 For a general device that you've connected to the LAN, you first need to solve the puzzle of how to set its IP. 
 
