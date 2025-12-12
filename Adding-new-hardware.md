@@ -16,12 +16,12 @@ All of our device IP addresses are listed in the `Tweezer LAN` spreadsheet (host
 
 ## Adding a new device to a LAN
 
-<details>
-<summary> Connecting a new computer or USB-to-ethernet adapter </summary>
-
-You need to make sure that the network adapter for your device is set to have an IP address of the appropriate format (for us, `192.168.1.xxx`).
+The ultimate goal is to make sure that the network adapter for your device is set to have an IP address of the appropriate format (for us, `192.168.1.xxx`), so that other devices on the LAN can talk to it.
 
 ### For an ethernet plug (including USB adapter) on a Windows computer
+
+<details>
+<summary> Connecting a new computer or USB-to-ethernet adapter </summary>
 
 * Plug in your ethernet cable between the computer's adapter (or USB-to-ethernet adapter) and a network switch on the LAN
 * Press the `Windows + R` keys together to bring up "Run"
@@ -68,17 +68,27 @@ We use a [RelayPro 4 channel ethernet relay](https://relaypros.com/Relay/Device/
 
 You will need the NCD config tool, as well as some supporting files. [Download the repo from their GitHub page](https://github.com/ncd-io/NCD5500-Files).
 
-## Controlling the Relays
+<details>
+<summary> Controlling the Relays </summary>
 
 Navigate to the webpage for the ethernet relay. Choose "Web-i" at left. Now you have buttons to control the relays.
 
 There is also python control class for dealing with the relays in `waxx.control.ethernet_relay.EthernetRelay`. This can be subclassed in the experiment repo (ex: `k-exp`) to add configuration-specific functionality.
 
-## Connecting to a new relay board
+</details>
 
+<details>
+<summary> Connecting to a new relay board </summary>
+
+<details>
+<summary> Hooking up the new board </summary>
 * Move the jumper near the ethernet port to the "setup"/"config" position.
 * Connect the new board's ethernet to the LAN network switch.
     * The default IP of the relay boards is 192.168.1.88. There is a note in the Tweezer LAN spreadsheet that this IP should remain reserved to avoid conflicts and make setting up new boards easier.
+</details>
+
+<details>
+<summary> Configuring the new board settings </summary>
 
 Now you can connect to the relay board using the NCD software to configure it. To do so:
 * If you haven't already, download [the GitHub repo](https://github.com/ncd-io/NCD5500-Files) for the NCD software
@@ -95,12 +105,17 @@ Now you can connect to the relay board using the NCD software to configure it. T
     * Default gateway: `192.168.1.0`
 * Click "Apply Settings" at the top-center of the window
 
-Now you can connect to the relay board by navigating to its IP in a browser from any computer connected to the LAN. The default password is "admin".
+</details>
 
-## Changing button titles on the web interface
+Now you should be able connect to the relay board by navigating to its IP in a browser from any computer connected to the LAN. The default password is "admin".
+
+<details>
+<summary> Changing button titles on the web interface </summary>
 
 Find or re-download the [NCD5500 github repo](https://github.com/ncd-io/NCD5500-Files). Navigate to the folder "html", and find the file for the relay board you have (by choosing the right number of relays). Open it in VSCode, etc, and Ctrl+F for "get_standard_ui_json". On the lines that follow, the names of the relays are defined (default: 'Relay 1', 'Relay 2', ...). You can change the name of a button on the web interface by changing those strings.
 
 To upload your changes to the board, run NCDConfigurator.exe (provided with the GitHub repo), choose the K LAN ethernet interface IP for your PC at the top left, and select your board. Under the "Connection" panel, change the "Work As" option to "3. Web-i". 
 
 At the top of the window, select "Upload", and choose the html file you just edited. The webpage will be updated when you refresh the page.
+
+</details>
