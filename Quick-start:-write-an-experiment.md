@@ -6,13 +6,12 @@ A very basic experiment looks something like this:
 
 ```python
 from artiq.experiment import *
-from kexp import Base
-from kexp.config import img_types
+from kexp import Base, img_types, cameras
 
 class MyExperiment(EnvExperiment, Base):
     def prepare(self):
         # Base init, sets up device objects + parameters
-        Base.__init__(self, camera_select='andor', imaging_type=img_types.ABSORPTION, save_data=True)
+        Base.__init__(self, camera_select=cameras.xy_basler, imaging_type=img_types.ABSORPTION, save_data=True)
 
         # set up a scanned variable ("xvar") called 't_tof'
         self.xvar(`t_tof`, np.linspace(100,500,5)*1.e-6)
