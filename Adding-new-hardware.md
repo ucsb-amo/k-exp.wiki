@@ -10,6 +10,9 @@ All of our device IP addresses are listed in the `Tweezer LAN` spreadsheet (host
 
 ## Adding a new device to a LAN
 
+<details>
+<summary> Connecting a new computer or USB-to-ethernet adapter </summary>
+
 You need to make sure that the network adapter for your device is set to have an IP address of the appropriate format (for us, `192.168.1.xxx`).
 
 ### For an ethernet plug (including USB adapter) on a Windows computer
@@ -33,11 +36,12 @@ You need to make sure that the network adapter for your device is set to have an
 * The bottom selection will have changed automatically to "Use the following DNS server addresses". Leave all entries here blank.
 * Click "OK". You can now close the Properties dialog.
 
+</details>
 
 ### For a device which will be controlled over the LAN
 
 <details>
-<summary> **General device setup instructions** </summary>
+<summary> General device setup instructions </summary>
 
 For a general device that you've connected to the LAN, you first need to solve the puzzle of how to set its IP. 
 
