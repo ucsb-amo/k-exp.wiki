@@ -2,15 +2,15 @@ The Potassium experiment has many devices which are useful to access from a numb
 
 All of the devices connected to a LAN have to have IP addresses of the same format in order to talk to each other. Common formats include `192.168.1.xxx` or `10.0.0.xxx`, but there are many others, and various formats are reserved for different types of networks. Since we are just doing a local area network for all our devices, and don't plan to route outside traffic through the network, we really don't care. We use `192.168.1.xxx`.
 
-## Existing devices
+# Existing devices
 
 All of our device IP addresses are listed in the `Tweezer LAN` spreadsheet (hosted on our Google drive in the `Spreadsheets` folder). This should be maintained so that we can quickly reference which IP is what, and to avoid conflicts.
 
-## Adding a new device to a LAN
+# Adding a new device to a LAN
 
 You need to make sure that the network adapter for your device is set to have an IP address of the appropriate format (for us, `192.168.1.xxx`).
 
-### For an ethernet plug (including USB adapter) on a Windows computer
+## For an ethernet plug (including USB adapter) on a Windows computer
 
 * Plug in your ethernet cable between the computer's adapter (or USB-to-ethernet adapter) and a network switch on the LAN
 * Press the `Windows + R` keys together to bring up "Run"
@@ -31,7 +31,7 @@ You need to make sure that the network adapter for your device is set to have an
 * The bottom selection will have changed automatically to "Use the following DNS server addresses". Leave all entries here blank.
 * Click "OK". You can now close the Properties dialog.
 
-### For a device which will be controlled over the LAN
+## For a device which will be controlled over the LAN
 
 For a general device that you've connected to the LAN, you first need to solve the puzzle of how to set its IP. Look in the manual, or look in the settings menu of the device itself to see if there is a "Network Settings" or "Ethernet Configuration" or similar menu. Then enter whatever subset of the following information that the device asks for:
 * IP address: `192.168.1.xxx`
