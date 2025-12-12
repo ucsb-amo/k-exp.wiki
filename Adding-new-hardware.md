@@ -1,8 +1,14 @@
 # Adding a new device to the LAN
 
-The Potassium experiment has many devices which are useful to access from a number of different computers. For this reason, we use unmanaged network switches in order to connect as many of our devices together as possible via Ethernet on a local area network.
+The Potassium experiment has many devices which are useful to access from a number of different computers. 
+
+<details>
+<summary> How our network is configured </summary>
+
+We use unmanaged network switches in order to connect as many of our devices together as possible via Ethernet on a local area network. Any device plugged in to any port on any of the network switches can see all of the other devices.
 
 All of the devices connected to a LAN have to have IP addresses of the same format in order to talk to each other. Common formats include `192.168.1.xxx` or `10.0.0.xxx`, but there are many others, and various formats are reserved for different types of networks. Since we are just doing a local area network for all our devices, and don't plan to route outside traffic through the network, we really don't care. We use `192.168.1.xxx`.
+</details>
 
 ## Existing devices
 
