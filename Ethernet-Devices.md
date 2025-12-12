@@ -10,8 +10,6 @@ All of our device IP addresses are listed in the `Tweezer LAN` spreadsheet (host
 
 You need to make sure that the network adapter for your device is set to have an IP address of the appropriate format (for us, `192.168.1.xxx`).
 
-### Configuring an 
-
 ### For an ethernet plug (including USB adapter) on a Windows computer
 
 * Plug in your ethernet cable between the computer's adapter (or USB-to-ethernet adapter) and a network switch on the LAN
@@ -31,3 +29,11 @@ You need to make sure that the network adapter for your device is set to have an
     * Default gateway: `192.168.1.0`
 * The bottom selection will have changed automatically to "Use the following DNS server addresses". Leave all entries here blank.
 * Click "OK". You can now close the Properties dialog.
+
+### For a device which will be controlled over the LAN
+
+For a general device that you've connected to the LAN, you first need to solve the puzzle of how to set its IP. Look in the manual, or look in the settings menu of the device itself to see if there is a "Network Settings" or "Ethernet Configuration" or similar menu. Then enter whatever subset of the following information that the device asks for:
+    * IP address: `192.168.1.xxx`, where `xxx` is a 3-digit number which is not yet taken by another device on the LAN.
+        * Record the address you just used in the Tweezer LAN spreadsheet.
+    * Subnet mask: `255.255.255.0`
+    * Default gateway: `192.168.1.0`
