@@ -33,10 +33,10 @@ You need to make sure that the network adapter for your device is set to have an
 * The bottom selection will have changed automatically to "Use the following DNS server addresses". Leave all entries here blank.
 * Click "OK". You can now close the Properties dialog.
 
-<details>
-<summary>
+
 ### For a device which will be controlled over the LAN
-</summary>
+
+<details>
 
 For a general device that you've connected to the LAN, you first need to solve the puzzle of how to set its IP. Look in the manual, or look in the settings menu of the device itself to see if there is a "Network Settings" or "Ethernet Configuration" or similar menu. Then enter whatever subset of the following information that the device asks for:
 * IP address: `192.168.1.xxx`
