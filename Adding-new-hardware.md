@@ -23,6 +23,7 @@ The ultimate goal is to make sure that the network adapter for your device is se
 <details>
 <summary> <b>Connecting a new computer or USB-to-ethernet adapter</b> </summary>
 <br>
+
 * Plug in your ethernet cable between the computer's adapter (or USB-to-ethernet adapter) and a network switch on the LAN
 * Press the `Windows + R` keys together to bring up "Run"
 * Enter `ncpa.cpl` and click "Ok" to bring up the network connections menu
@@ -49,6 +50,7 @@ The ultimate goal is to make sure that the network adapter for your device is se
 <details>
 <summary> <b>General device setup instructions</b> </summary>
 <br>
+
 For a general device that you've connected to the LAN, you first need to solve the puzzle of how to set its IP. 
 
 Look in the manual, or look in the settings menu of the device itself to see if there is a "Network Settings" or "Ethernet Configuration" or similar menu.
@@ -71,6 +73,7 @@ You will need the NCD config tool, as well as some supporting files. [Download t
 <details>
 <summary> <b>Controlling the Relays</b> </summary>
 <br>
+
 Navigate to the webpage for the ethernet relay. Choose "Web-i" at left. Now you have buttons to control the relays.
 
 There is also python control class for dealing with the relays in `waxx.control.ethernet_relay.EthernetRelay`. This can be subclassed in the experiment repo (ex: `k-exp`) to add configuration-specific functionality.
@@ -80,6 +83,7 @@ There is also python control class for dealing with the relays in `waxx.control.
 <details>
 <summary> <b>Connecting to a new relay board</b> </summary>
 <br>
+
 * Move the jumper near the ethernet port to the "setup"/"config" position.
 * Connect the new board's ethernet to the LAN network switch.
     * The default IP of the relay boards is 192.168.1.88. There is a note in the Tweezer LAN spreadsheet that this IP should remain reserved to avoid conflicts and make setting up new boards easier.
