@@ -8,4 +8,13 @@ Basically, all of the devices connected to a LAN have to have IP addresses of th
 
 You need to make sure that the network adapter for your device is set to have an IP address of the appropriate format (for us, `192.168.1.xxx`).
 
+<details>
+<summary>
+For a Windows computer, or a USB-to-ethernet adapter plugged into a Windows computer.
+</summary>
+Press the `Windows + R` keys together to bring up "Run". 
+Enter `ncpa.cpl` and click "Ok" to bring up the network connections menu.
+</details>
+
+
 All of our device IP addresses are listed in the `K LAN` spreadsheet (hosted on our Google drive).
