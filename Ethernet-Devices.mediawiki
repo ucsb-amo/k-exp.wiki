@@ -13,6 +13,7 @@ You need to make sure that the network adapter for your device is set to have an
 ### Configuring an 
 
 ### For an ethernet plug (including USB adapter) on a Windows computer
+
 * Plug in your ethernet cable between the computer's adapter (or USB-to-ethernet adapter) and a network switch on the LAN
 * Press the `Windows + R` keys together to bring up "Run"
 * Enter `ncpa.cpl` and click "Ok" to bring up the network connections menu
