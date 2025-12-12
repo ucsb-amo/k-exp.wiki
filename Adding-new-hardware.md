@@ -80,15 +80,9 @@ There is also python control class for dealing with the relays in `waxx.control.
 <details>
 <summary> Connecting to a new relay board </summary>
 
-<details>
-> <summary> Hooking up the new board </summary>
-> * Move the jumper near the ethernet port to the "setup"/"config" position.
-> * Connect the new board's ethernet to the LAN network switch.
->     * The default IP of the relay boards is 192.168.1.88. There is a note in the Tweezer LAN spreadsheet that this IP should remain reserved to avoid conflicts and make setting up new boards easier.
-</details>
-
-<details>
-<summary> Configuring the new board settings </summary>
+* Move the jumper near the ethernet port to the "setup"/"config" position.
+* Connect the new board's ethernet to the LAN network switch.
+    * The default IP of the relay boards is 192.168.1.88. There is a note in the Tweezer LAN spreadsheet that this IP should remain reserved to avoid conflicts and make setting up new boards easier.
 
 Now you can connect to the relay board using the NCD software to configure it. To do so:
 * If you haven't already, download [the GitHub repo](https://github.com/ncd-io/NCD5500-Files) for the NCD software
@@ -105,9 +99,8 @@ Now you can connect to the relay board using the NCD software to configure it. T
     * Default gateway: `192.168.1.0`
 * Click "Apply Settings" at the top-center of the window
 
-</details>
-
 Now you should be able connect to the relay board by navigating to its IP in a browser from any computer connected to the LAN. The default password is "admin".
+</details>
 
 <details>
 <summary> Changing button titles on the web interface </summary>
