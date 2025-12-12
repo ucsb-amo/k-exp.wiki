@@ -81,10 +81,10 @@ There is also python control class for dealing with the relays in `waxx.control.
 <summary> Connecting to a new relay board </summary>
 
 <details>
-<summary> Hooking up the new board </summary>
-* Move the jumper near the ethernet port to the "setup"/"config" position.
-* Connect the new board's ethernet to the LAN network switch.
-    * The default IP of the relay boards is 192.168.1.88. There is a note in the Tweezer LAN spreadsheet that this IP should remain reserved to avoid conflicts and make setting up new boards easier.
+> <summary> Hooking up the new board </summary>
+> * Move the jumper near the ethernet port to the "setup"/"config" position.
+> * Connect the new board's ethernet to the LAN network switch.
+>     * The default IP of the relay boards is 192.168.1.88. There is a note in the Tweezer LAN spreadsheet that this IP should remain reserved to avoid conflicts and make setting up new boards easier.
 </details>
 
 <details>
