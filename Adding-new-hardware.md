@@ -37,8 +37,13 @@ You need to make sure that the network adapter for your device is set to have an
 ### For a device which will be controlled over the LAN
 
 <details>
+<summary> Detailed instructions </summary>
 
-For a general device that you've connected to the LAN, you first need to solve the puzzle of how to set its IP. Look in the manual, or look in the settings menu of the device itself to see if there is a "Network Settings" or "Ethernet Configuration" or similar menu. Then enter whatever subset of the following information that the device asks for:
+For a general device that you've connected to the LAN, you first need to solve the puzzle of how to set its IP. 
+
+Look in the manual, or look in the settings menu of the device itself to see if there is a "Network Settings" or "Ethernet Configuration" or similar menu.
+
+Once you've found the interface, enter whatever subset of the following information that the device asks for:
 * IP address: `192.168.1.xxx`
     * `xxx` is a 3-digit number which is not yet taken by another device on the LAN.
     * Record the address you just used in the Tweezer LAN spreadsheet.
