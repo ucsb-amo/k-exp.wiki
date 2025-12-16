@@ -8,7 +8,8 @@ You can get it back. Follow these instructions exactly.
 
 * Create a new virtual environment the same way described in the [PC Setup page on weldwiki](https://github.com/weldlabucsb/weldwiki/wiki/PC-Setup):
     ```cmd
-    python -m venv %USERNAME%/.venv/kpy
+    cd C:\Users\%USERNAME%
+    python -m venv .venv/kpy
     ```
 
 * Find the backup `requirements.txt` file that you want to restore from.
