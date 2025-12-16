@@ -1,4 +1,23 @@
-# Adding a new device to the LAN
+# AOM
+
+A typical arrangement is to have an AOM driven by an RF amplifier whose RF source is an ARTIQ DDS channel from one of the Urukul cards.
+
+<details>
+<summary> <b> Typical AOM setup </b> </summary>
+<br>
+
+* Identify an available DDS channel on an Urukul card
+* Determine the urukul card number and the channel number
+    * The channel number goes from 0 at the top to 3 at the bottom of each card
+    * The urukul card number can be tricky to determine. The best way to find it is probably to look in the device control GUI -- each column represents an urukul card, starting from `urukul0` on the left. Otherwise, consult the `device_db.py` file (for the K experiment, `kexp/util/db/device_db.py`) to see how the urukul cards are distributed among the different crates.
+* Open `kexp/config/dds_id.py` where the `dds_frame` class is defined.
+* Note how each DDS channel is assigned by 
+</details>
+<br>
+
+One might also have a VVA between the DDS and the RF amplifier, in order to provide control over the RF power via an analog voltage.
+
+# New device on the LAN
 
 The Potassium experiment has many devices which are useful to access from a number of different computers. 
 
@@ -64,7 +83,7 @@ Once you've found the interface, enter whatever subset of the following informat
 
 </details>
 
-# Adding a new ethernet relay board
+# Ethernet relay board
 
 We use a [RelayPro 4 channel ethernet relay](https://relaypros.com/Relay/Device/R410PL_ETHERNET) to control things which we want to operate independently of the ARTIQ state (K sources, ARTIQ PSU interrupt for remote restart, ALS beam dump flip mirror).
 
@@ -72,7 +91,6 @@ You will need the NCD config tool, as well as some supporting files. [Download t
 
 <details>
 <summary> <b>Controlling the Relays</b> </summary>
-<br>
 
 Navigate to the webpage for the ethernet relay. Choose "Web-i" at left. Now you have buttons to control the relays.
 
