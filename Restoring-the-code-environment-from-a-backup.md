@@ -19,7 +19,7 @@ You can get it back. Follow these instructions exactly.
 
 * Install the non-editable packages (those we don't clone from our own GitHub repos) by running the following in terminal:
     ```cmd
-    pip install -r requirements.txt
+    pip install -r requirements.txt --no-deps
     ```
     * This may generate a large number of angry red error messages resulting from conflicting version requirements, usually resulting from the version of the `numba` package that we have to use for ARTIQ. If things were working on the computer you got the `requirements.txt` file from, you can ignore them.
 
