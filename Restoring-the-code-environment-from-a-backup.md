@@ -12,6 +12,11 @@ You can get it back. Follow these instructions exactly.
     python -m venv .venv/kpy
     ```
 
+* Install the editable packages from the GitHub repos you likely already have cloned to your `code` directory.
+    * This needs to be done before installing the other packages!
+    * See the first code block in [the python setup section of the PC setup guide](https://github.com/weldlabucsb/weldwiki/wiki/PC-Setup#install-python-k-only) where the `pip install -e` commands are listed.
+
+
 * Find the backup `requirements.txt` file that you want to restore from.
     * This file keeps track of all the versions of all the packages installed in a given environment.
 
@@ -22,9 +27,6 @@ You can get it back. Follow these instructions exactly.
     ```cmd
     pip install -r requirements.txt --no-deps
     ```
-
-* Install the editable packages from the GitHub repos you likely already have cloned to your `code` directory.
-    * See the first code block in [the python setup section of the PC setup guide](https://github.com/weldlabucsb/weldwiki/wiki/PC-Setup#install-python-k-only) where the `pip install -e` commands are listed.
 
 * You'll need to remake the `ar` shortcut as described [here](https://github.com/weldlabucsb/weldwiki/wiki/PC-Setup#artiq_run-to-ar-shortcut).
 
