@@ -21,7 +21,6 @@ You can get it back. Follow these instructions exactly.
     ```cmd
     pip install -r requirements.txt --no-deps
     ```
-    * This may generate a large number of angry red error messages resulting from conflicting version requirements, usually resulting from the version of the `numba` package that we have to use for ARTIQ. If things were working on the computer you got the `requirements.txt` file from, you can ignore them.
 
 * Install the editable packages from the GitHub repos you likely already have cloned to your `code` directory.
     * See the first code block in [the python setup section of the PC setup guide](https://github.com/weldlabucsb/weldwiki/wiki/PC-Setup#install-python-k-only) where the `pip install -e` commands are listed.
