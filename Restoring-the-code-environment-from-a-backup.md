@@ -34,7 +34,7 @@ Make sure the virtual environment you want to back up is active in terminal. Thi
 
 Generate a new <code>requirements.txt</code> from an environment by running the following in terminal: 
 ```cmd
-pip freeze > requirements.txt
+pip freeze > requirements.txt --exclude-editable
 ```
 
 The file will be dumped into the current directory. Move it into a folder on the Google Drive (for K, in `G:\Shared drives\Tweezers\Environments and Profiles`) and label the folder with the date.
