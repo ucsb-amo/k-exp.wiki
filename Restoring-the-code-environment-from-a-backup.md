@@ -32,6 +32,9 @@ You can get it back. Follow these instructions exactly.
 
 Make sure the virtual environment you want to back up is active in terminal. This is usually `kpy`, and is usually automatically activated (at least on K PCs) whenever a terminal is opened.
 
-Generate a new <code>requirements.txt</code> from an environment by running <code>pip freeze > requirements.txt</code> in terminal.
+Generate a new <code>requirements.txt</code> from an environment by running the following in terminal: 
+```python
+pip freeze > requirements.txt
+```
 
 The file will be dumped into the current directory. Move it into a folder on the Google Drive (for K, in `G:\Shared drives\Tweezers\Environments and Profiles`) and label the folder with the date.
