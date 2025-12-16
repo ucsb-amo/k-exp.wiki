@@ -33,7 +33,7 @@ You can get it back. Follow these instructions exactly.
 Make sure the virtual environment you want to back up is active in terminal. This is usually `kpy`, and is usually automatically activated (at least on K PCs) whenever a terminal is opened.
 
 Generate a new <code>requirements.txt</code> from an environment by running the following in terminal: 
-```python
+```cmd
 pip freeze > requirements.txt
 ```
 
