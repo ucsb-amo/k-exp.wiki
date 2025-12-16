@@ -6,7 +6,12 @@ A typical arrangement is to have an AOM driven by an RF amplifier whose RF sourc
 <summary> <b> Typical AOM setup </b> </summary>
 <br>
 
-
+* Identify an available DDS channel on an Urukul card
+* Determine the urukul card number and the channel number
+    * The channel number goes from 0 at the top to 3 at the bottom of each card
+    * The urukul card number can be tricky to determine. The best way to find it is probably to look in the device control GUI -- each column represents an urukul card, starting from `urukul0` on the left. Otherwise, consult the `device_db.py` file (for the K experiment, `kexp/util/db/device_db.py`) to see how the urukul cards are distributed among the different crates.
+* Open `kexp/config/dds_id.py` where the `dds_frame` class is defined.
+* Note how each DDS channel is assigned by 
 </details>
 <br>
 
