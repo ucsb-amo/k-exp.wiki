@@ -1,9 +1,11 @@
 # AOM
 
-A typical arrangement is to have an AOM driven by an RF amplifier whose RF source is an ARTIQ DDS channel from one of the Urukul cards.
+## DDS-controlled AOM
+
+A typical arrangement is to have an AOM driven by an RF amplifier whose RF source is an ARTIQ DDS channel from one of the Urukul cards. The DDS just produces a static frequency RF tone in the range 1-400 MHz, with power up to +10 dBm (measured in software as "amplitude", ranging from 0.0 to 1.0).
 
 <details>
-<summary> <b> Typical AOM setup </b> </summary>
+<summary> <b> Step-by-step -- DDS driven AOM </b> </summary>
 <br>
 
 * Identify an available DDS channel on an Urukul card
@@ -11,11 +13,34 @@ A typical arrangement is to have an AOM driven by an RF amplifier whose RF sourc
     * The channel number goes from 0 at the top to 3 at the bottom of each card
     * The urukul card number can be tricky to determine. The best way to find it is probably to look in the device control GUI -- each column represents an urukul card, starting from `urukul0` on the left. Otherwise, consult the `device_db.py` file (for the K experiment, `kexp/util/db/device_db.py`) to see how the urukul cards are distributed among the different crates.
 * Open `kexp/config/dds_id.py` where the `dds_frame` class is defined.
-* Note how each DDS channel is assigned by 
+* Note how each DDS channel is assigned by a `dds_assign` statement. You will be adding another one for the DDS you are going to use.
+    * We try to keep them in order by urukul index (first arguemnt in `dds_assign`) and then channel number
+* Add a new assignment statement -- pick a name for your dds channel (for example, `my_dds`) and assign it as follows. In this example, the DDS channel is on urukul 1, channel 3:
+    ```python
+    self.my_dds = self.dds_assign(1,3,
+                                default_frequency = 80.e6,
+                                default_amp = 0.3,
+                                ao_order = -1)
+    ```
 </details>
-<br>
 
-One might also have a VVA between the DDS and the RF amplifier, in order to provide control over the RF power via an analog voltage.
+## Controlling an AO power with an analog voltage (ex: PID)
+
+One might also make use of a voltage-variable attenuator (VVA) between the DDS and the RF amplifier (installed by default in most of our amplifier boxes), in order to provide control over the RF power via an analog voltage. 
+
+<details><summary> Enabling/disabling VVA control on an amplifier box </summary>
+The VVA is overridden to pass as much RF as possible when its selector switch is in "MAN" (manual) mode. If the switch is instead set to "EXT" (external), the VVA control voltage is sourced from the BNC feedthru on the front panel of the box.
+</details></br>
+
+<details><summary> A note on VVA nonlinearity </summary>
+The VVA we most commonly use is <a href="https://www.minicircuits.com/pdfs/ZX73-2500+.pdf">this one</a>, though it is discontinued. Newer replacement models function similarly. Note how the attentuation varies very nonlinearly with control voltage.
+</details></br>
+
+In this case, we usually want the DDS amplitude is kept constant and the RF power that reaches the AOM is controlled instead by a VVA. whose control pin voltage is controlled by a device which produces an analog voltage.
+
+The most common configurations are either to get this analog voltage directly from ARTIQ via one of its **d**igital to **a**nalog **c**onverter (DAC) channels, or by using the DAC channel to provide a set-point to a device performing PID (feeding its output to the VVA) to stabilize the reading of a photodiode to a particular voltage.
+
+In either case, we want the DDS object in the `dds_frame` which represents our AOM to reflect the way we want to control the power with an analog voltage, rather than with its 
 
 # New device on the LAN
 

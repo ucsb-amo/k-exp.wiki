@@ -8,6 +8,7 @@ This is provided in `kexp.contol.artiq.DDS` ([source](https://github.com/ucsb-am
 * `amplitude`
 * `att_dB`
 * `aom_order`
+* `sw_state`
 * Others containing information from or derived from the device database (mostly unused).
 
 The useful methods are:
