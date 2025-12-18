@@ -4,9 +4,9 @@
 
 A typical arrangement is to have an AOM driven by an RF amplifier whose RF source is an ARTIQ DDS channel from one of the Urukul cards. The DDS just produces a static frequency RF tone in the range 1-400 MHz, with power up to +10 dBm (measured in software as "amplitude", ranging from 0.0 to 1.0).
 
-<details>
+<!-- <details>
 <summary> <b> Step-by-step -- DDS driven AOM </b> </summary>
-<br>
+<br> -->
 
 * Identify an available DDS channel on an Urukul card
 * Determine the urukul card number and the channel number
@@ -22,9 +22,9 @@ A typical arrangement is to have an AOM driven by an RF amplifier whose RF sourc
                                 default_amp = 0.3,
                                 ao_order = -1)
     ```
-</details>
+<!-- </details> -->
 
-## Controlling an AO power with an analog voltage (ex: PID)
+## Controlling an AO power with an analog voltage (PID or direct VVA control)
 
 One might also make use of a voltage-variable attenuator (VVA) between the DDS and the RF amplifier (installed by default in most of our amplifier boxes), in order to provide control over the RF power via an analog voltage. 
 
@@ -40,7 +40,32 @@ In this case, we usually want the DDS amplitude is kept constant and the RF powe
 
 The most common configurations are either to get this analog voltage directly from ARTIQ via one of its **d**igital to **a**nalog **c**onverter (DAC) channels, or by using the DAC channel to provide a set-point to a device performing PID (feeding its output to the VVA) to stabilize the reading of a photodiode to a particular voltage.
 
-In either case, we want the DDS object in the `dds_frame` which represents our AOM to reflect the way we want to control the power with an analog voltage, rather than with its 
+In either case, we want the DDS object (which represents our AOM and has the functions we'll use to control it) to reflect the way we want to control the power -- with an analog voltage (either a setpoint for PID or directly driving the VVA), rather than with its DDS amplitude. To achieve this, we specify the `dac_ch_vpd` argument of the `dds_assign` method of `dds_frame` as an integer specifying the DAC channel we used.
+
+We also name our DAC channels in a `dac_frame`, similarly to how we do DDS channels. Thus when you specify the `dac_ch_vpd`, it is best to get the channel from a named DAC channel in the `dac_frame`. See the following example, where we set the DDS on `urukul1_ch3` to be connected to the DAC channel `test_dac`:
+
+```python
+self._dac_frame: dac_frame
+self.my_dds = self.dds_assign(1,3,
+                                default_frequency = 80.e6,
+                                default_amp = 0.3,
+                                ao_order = -1,
+                                dac_ch_vpd = self._dac_frame.test_dac.ch)
+```
+
+# Connecting a new camera
+
+### Basler USB3 cameras
+
+The camera is controlled via an object of the `waxx.control.cameras.basler.BaslerUSB` class. It accepts the serial number of the 
+
+### Andor 897 EMCCD
+
+The camera controlled via an object of the `waxx.control.cameras.andor.AndorEMCCD` class. So far it is not set up to accept any sort of identifier for the case where more than one camera is connected to the PC. It will need to be adapted for this case.
+
+### Other cameras
+
+This is more involved -- you'll need to write a wrapper class to interface the camera with our experiment. I'll write a separate page about this at some point.
 
 # New device on the LAN
 
