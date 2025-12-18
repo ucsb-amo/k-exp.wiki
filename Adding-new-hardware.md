@@ -1,4 +1,4 @@
-# AOM
+# Setting up an AOM
 
 ## DDS-controlled AOM
 
