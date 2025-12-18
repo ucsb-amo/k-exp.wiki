@@ -2,7 +2,7 @@
 
 ## DDS-controlled AOM
 
-A typical arrangement is to have an AOM driven by an RF amplifier whose RF source is an ARTIQ DDS channel from one of the Urukul cards. The DDS just produces a static frequency RF tone in the range 1-400 MHz, with power up to +10 dBm (measured in software as "amplitude", ranging from 0.0 to 1.0).
+A typical arrangement is to have an AOM driven by an RF amplifier whose RF source is an ARTIQ DDS channel from one of the Urukul cards. The DDS (**d**irect **d**igital **s**ynthesizer) produces a static frequency RF tone in the range 1-400 MHz, with power up to +10 dBm (measured in software as "amplitude", ranging from 0.0 to 1.0).
 
 <!-- <details>
 <summary> <b> Step-by-step -- DDS driven AOM </b> </summary>
@@ -30,7 +30,7 @@ One might also make use of a voltage-variable attenuator (VVA) between the DDS a
 
 <details><summary> Enabling/disabling VVA control on an amplifier box </summary>
 The VVA is overridden to pass as much RF as possible when its selector switch is in "MAN" (manual) mode. If the switch is instead set to "EXT" (external), the VVA control voltage is sourced from the BNC feedthru on the front panel of the box.
-</details></br>
+</details>
 
 <details><summary> A note on VVA nonlinearity </summary>
 The VVA we most commonly use is <a href="https://www.minicircuits.com/pdfs/ZX73-2500+.pdf">this one</a>, though it is discontinued. Newer replacement models function similarly. Note how the attentuation varies very nonlinearly with control voltage.
@@ -52,6 +52,20 @@ self.my_dds = self.dds_assign(1,3,
                                 ao_order = -1,
                                 dac_ch_vpd = self._dac_frame.test_dac.ch)
 ```
+
+# Adding a TTL or DAC connection
+
+### TTL
+
+A TTL is for digital control. ARTIQ TTLs go from ~0 V in the off/low state to ~4.4 V in the on/high state. 
+
+TTLs are added in `kexp.config.ttl_id.py` in a class called `ttl_frame`. We assign a specific TTL channel to an attribute of the `ttl_frame` with the methods `assign_ttl_out` and `assign_ttl_in`.
+
+A TTL can be identified as an In or Out TTL by two methods. There is an LED for each set of four TTL channels on an ARTIQ TTL card, which will be lit up green if the set is for input, or red if the set is for output.
+
+**----- incomplete -- finish this later ----**
+
+An object of the `ttl_frame` class is available in the experiment, created as `self.ttl = ttl_frame()` (where `self` is the experiment object) in `kexp.base.devices.prepare_devices`.
 
 # Connecting a new camera
 
@@ -81,7 +95,7 @@ All of the devices connected to a LAN have to have IP addresses of the same form
 
 ## Existing devices
 
-All of our device IP addresses are listed in the `Tweezer LAN` spreadsheet (hosted on our Google drive in the `Spreadsheets` folder). This should be maintained so that we can quickly reference which IP is what, and to avoid conflicts.
+All of our device IP addresses are listed in the `Tweezer LAN` spreadsheet (hosted on our Google drive at `G:\Shared drives\Tweezers\Spreadsheets\Tweezer LAN devices.gsheet`). This should be maintained so that we can quickly reference which IP is what, and to avoid conflicts.
 
 ## Adding a new device to a LAN
 
