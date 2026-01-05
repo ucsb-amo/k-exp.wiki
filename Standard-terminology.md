@@ -8,7 +8,7 @@ I will unapologetically use the following terms throughout the wiki.
 * **ramp** - to vary a parameter in time within a shot
 * **xvar** - a parameter which is varied -- an independent variable.
 * **params** - the `kexp.ExptParams` object where our parameters are stored. Accessible within an experiment as `self.params` (or `self.p` for short).
-* **__a__ param** - a specific attribute of the `params` object corresponding to a specific parameter in the experiment.
+* __a__ **param** - a specific attribute of the `params` object corresponding to a specific parameter in the experiment.
 * **liveOD** - the GUI we use to connect to the camera that deals with saving images to our data files.
 * **the BananaStand** - the server the lab uses to store data and other common info.
 * **PWA** - "picture with atoms", one of three images taken to determine the absorption of an image (and used to compute an OD). The atoms scatter light away from the imaging beam. When the beam is collected on the camera sensor, the beam has a shadow in it whose darkness corresponds to the density of atoms the beam passed through.
