@@ -55,7 +55,7 @@ The Dealer class is critical for:
 - **Image ROI operations**: Deals images into PWA (probe with atoms), PWOA (probe without atoms), and dark frames
 
 **Image Processing & Fitting**: 
-- `compute_ODs. py`: Computes optical densities from raw camera images
+- `compute_ODs.py`: Computes optical densities from raw camera images
 - `compute_gaussian_cloud_params.py`: Fits Gaussian distributions to integrated OD profiles
 - `ROI` class: Manages regions of interest with Excel spreadsheet persistence
 
@@ -76,22 +76,17 @@ The Dealer class is critical for:
 Manages experimental scans over independent variables (`xvar`s). Experiments should call the `scan` method in the `run` method.
 
 ```python
-class Scanner: 
-    def xvar(self, key, values):
-        """Add an independent variable to scan over."""
-        this_xvar = xvar(key, values, position=len(self.scan_xvars))
-        self.scan_xvars. append(this_xvar)
-    
+class Scanner:
     @kernel
     def scan(self):
         """Execute the scan loop, updating params and calling scan_kernel()."""
         self.pre_scan()
         while scanning:
-            self. update_params_from_xvars()
+            self.update_params_from_xvars()
             self.write_host_params_to_kernel()
-            self.init_scan_kernel()
+            self.init_scan_kernel() # overridden in Base
             self.scan_kernel()  # User-defined per experiment
-            self.cleanup_scan_kernel()
+            self.cleanup_scan_kernel() # overridden in Base
             scanning = self.step_scan()
 ```
 
@@ -187,7 +182,7 @@ from artiq.experiment import EnvExperiment
 class my_experiment(EnvExperiment, Base):
     def prepare(self):
         Base.__init__(self, setup_camera=True, save_data=True)
-        self.xvar('t_tof', np.linspace(1, 20, 10) * 1. e-3)
+        self.xvar('t_tof', np.linspace(1, 20, 10) * 1.e-3)
         self.finish_prepare()
     
     @kernel
@@ -195,7 +190,7 @@ class my_experiment(EnvExperiment, Base):
         self.mot(self.p.t_mot_load)
         self.gm()
         self.release()
-        delay(self.p. t_tof)
+        delay(self.p.t_tof)
         self.abs_image()
     
     @kernel
@@ -210,14 +205,14 @@ class my_experiment(EnvExperiment, Base):
 
 **Purpose**:  Atomic physics calculations
 
-**Design Philosophy**:  Encapsulates atomic physics theory and calculations, separating physics computations from experimental control logic.  By inheriting from [ARC (Alkali Rydberg Calculator)](https://arc-alkali-rydberg-calculator.readthedocs.io/), we leverage a well-maintained atomic physics library while adding potassium-specific extensions.
+**Design Philosophy**:  Encapsulates atomic physics theory and calculations, separating physics computations from experimental control logic. By inheriting from [ARC (Alkali Rydberg Calculator)](https://arc-alkali-rydberg-calculator.readthedocs.io/), we leverage a well-maintained atomic physics library while adding potassium-specific extensions.
 
 ### **`Potassium39` Class** 
 Extends ARC with custom methods.
 
 ```python
 # kamo/atom_properties/k39.py
-class Potassium39(arc. Potassium39):
+class Potassium39(arc.Potassium39):
     
     def get_zeeman_shift(self, n, l, j, f, m_f, B):
         """Zeeman shift in MHz for given state at field B (Gauss)."""
@@ -241,7 +236,7 @@ from kamo import Potassium39
 K = Potassium39()
 
 # Zeeman shift of |F=1, mF=-1> at 100 G
-shift = K.get_zeeman_shift(n=4, l=0, j=0. 5, f=1, m_f=-1, B=100)
+shift = K.get_zeeman_shift(n=4, l=0, j=0.5, f=1, m_f=-1, B=100)
 
 # Imaging transition detuning at high field
 delta = K.get_transition_shift(4,0,0.5,1,-1,  4,1,1.5,2,-2,  B=560)
@@ -259,7 +254,7 @@ print(beam.rayleigh_range)
 print(beam.divergence)
 
 # Propagation and focusing calculations
-beam.propagate(z=0. 1)
+beam.propagate(z=0.1)
 beam.focus_with_lens(f=0.2)
 ```
 
@@ -300,6 +295,6 @@ k-jam/
 ## Installation Notes
 
 - **waxa** and **waxx** are separate packages in the same repository (`ucsb-amo/wax`)
-- Install with `pip install -e . --config-settings editable_mode=compat`
+- Install with `pip install -e <package-dir> --config-settings editable_mode=compat`
 - **k-exp** depends on both waxa and waxx
 - ARTIQ must be installed for waxx and k-exp experiment execution
