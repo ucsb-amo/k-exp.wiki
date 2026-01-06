@@ -23,7 +23,7 @@ Using `RamanBeamPair` from `waxx/control/raman_beams.py` as an example:
 ```python
 class RamanBeamPair():
     def __init__(self,
-                 dds0:  DDS,                    # First DDS channel
+                 dds0: DDS,                    # First DDS channel
                  dds1: DDS,                    # Second DDS channel
                  params=ExptParams(),          # Shared experiment parameters
                  frequency_transition=0.,      # Initial transition frequency
