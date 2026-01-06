@@ -25,9 +25,9 @@ When an ARTIQ experiment is run, it will execute four methods of `EnvExperiment`
 * `analyze()`
     * Do processing of any data gathered during the experiment.
 
-## [The Base class](https://github.com/ucsb-amo/k-exp/wiki/The-Base-class)
+## The Base class
 
-The `Base` class, via its own methods and those it inherits from the other classes in `kexp.experiments.base`, defines a standard set of device variables (DDS, TTL, DAC) and array names that should be used in an experiment. To gain access to the standardized variables and methods of the `Base` class, you should always run the `__init__` of the `Base` class in `prepare()`.
+The `Base` class, via its own methods and those it inherits from the other classes in `kexp.experiments.base`, defines a set methods, devices, and parameters that should be used in an experiment. To gain access to the standardized variables and methods of the `Base` class, you should always run the `__init__` of the `Base` class in `prepare()`.
 
 ```python
 from artiq.experiment import *
@@ -64,7 +64,7 @@ Whenever we want to control a device on a given card, we need the experiment to 
 
 Obtaining device drivers must be done during the `build()` phase of an experiment.
 
-**Note:** For most devices you will commonly use, the device drivers will likely have already been gotten and assigned to a standardized variable name by the `Base` class. This section is mostly for foundational knowledge. See [the wiki page on the Base class](https://github.com/ucsb-amo/k-exp/wiki/Base-experiment-parent-class) for what is already defined by the base class.
+**Note:** For most devices you will commonly use, the device drivers will likely have already been gotten and assigned to a standardized variable name by the `Base` class. This section is mostly for foundational knowledge.
 
 One will always create an object for the core device, which has key "core" in the db.
 
