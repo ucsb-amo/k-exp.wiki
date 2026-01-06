@@ -19,10 +19,11 @@ You can get it back. Follow these instructions exactly.
 
 * Find the backup `requirements.txt` file that you want to restore from.
     * This file keeps track of all the versions of all the packages installed in a given environment.
+    * These files should be located on the shared drive, `G:\Shared drives\Tweezers\Environments and Profiles`.
+    * If you don't already know which one you want to use, use the most recent file.
 
 * Open terminal and `cd` to the directory that contains the backup `requirements.txt` file you want to use.
-    * These files should be located on the shared drive, `G:\Shared drives\Tweezers\Environments and Profiles`.
-
+    
 * Install the non-editable packages (those we don't clone from our own GitHub repos) by running the following in terminal:
     ```cmd
     pip install -r requirements.txt --no-deps
