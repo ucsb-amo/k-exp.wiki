@@ -1,22 +1,33 @@
 
-
-# A basic example experiment
-
 A very basic experiment looks something like this:
 
 ```python
 from artiq.experiment import *
 from kexp import Base, img_types, cameras
 
+# experiments are classes with a prepare, run, and analyze method
+# always inherit from artiq.EnvExperiment and kexp.Base
 class MyExperiment(EnvExperiment, Base):
     def prepare(self):
         # Base init, sets up device objects + parameters
-        Base.__init__(self, camera_select=cameras.xy_basler, imaging_type=img_types.ABSORPTION, save_data=True)
+        Base.__init__(self, 
+            camera_select=cameras.xy_basler,
+            imaging_type=img_types.ABSORPTION,
+            save_data=True)
 
         # set up a scanned variable ("xvar") called 't_tof'
         self.xvar(`t_tof`, np.linspace(100,500,5)*1.e-6)
   
+        # must finish prepare with this:
         self.finish_prepare(shuffle=True)
+
+    # define scan_kernel, run once per value of the xvars
+    @kernel
+    def scan_kernel(self):
+        self.mot()                 # traps a mot (kexp.base.sub.cooling)
+        self.release()             # kills mot beams + field (kexp.base.sub.cooling)
+        delay(self.params.t_tof)   # moves the timeline cursor for time = the value of the t_tof parameter
+        self.abs_image()           # performs an absorption image
 
     # set up the run. the loop over xvar values happens in scan. For each value of the xvar, `scan_kernel` will be run once.
     @kernel
@@ -25,16 +36,8 @@ class MyExperiment(EnvExperiment, Base):
         self.load_2d_mot()
         self.scan()
 
-    # define scan_kernel, which is run once per value of the xvars
-    @kernel
-    def scan_kernel(self):
-        self.mot()                 # traps a mot (kexp.base.sub.cooling)
-        self.release()             # kills mot beams + field (kexp.base.sub.cooling)
-        delay(self.params.t_tof)   # moves the timeline cursor for time = the value of the t_tof parameter
-        self.abs_image()           # performs an absorption image
-
     # run the save data step after the experiment is done.
-    # I don't know how to put this stuff in a wrapper, since I want the actual path to the experiment file.
+    # This part must be included exactly as shown.
     def analyze(self):
         import os
         expt_filepath = os.path.abspath(__file__)
@@ -45,14 +48,14 @@ class MyExperiment(EnvExperiment, Base):
 
 In the following sections, I'll break down what each part of the above example experiment does, and why it is necessary.
 
-## prepare
+# `prepare`
 
 ### Inheritance and init
-All experiments start by defining the experiment as a class (henceforth, "the experiment") which inherits from `artiq.experiment.EnvExperiment` and `kexp.Base`, then running the `Base.__init__`. Note that we do not run the init for `EnvExperiment`.
+All experiments start by defining the experiment as a class (henceforth, "the experiment") which inherits from `artiq.experiment.EnvExperiment` and `kexp.Base` and defining a `prepare` method. We begin the `prepare` method by running the `Base.__init__`, whose arguments determine how the experiment is set up. Note that we do not run the init for `EnvExperiment`.
 
-The selection of the camera also happens here, as an argument to `Base.__init__`. Valid camera strings are the keys of the `CameraParams` objects defined at the bottom of `kexp.config.camera_params` -- as of 2024/09/16: `andor`, `xy_basler`, `xy2_basler`, `x_basler`, and `z_basler`.
+The selection of the camera also happens here, as an argument to `Base.__init__`. Valid camera options are defined as the attributes of the `cameras` object, an instance of the `camera_frame` class defined in `kexp.config.camera_id.py`. This includes `cameras.andor`, `cameras.xy_basler`, etc. This selection also controls which TTL is to be used for camera triggering.
 
-We also select what kind of imaging will be done. This controls the default settings for exposure times, imaging beam intensity, and how many images to expect per shot. The image types are actually just integers, but for ease of readability they are organized into a container object called `image_types` which can be imported directly from `kexp`.
+We also select what kind of imaging will be done. This controls the default settings for exposure times, imaging beam intensity, how many images to expect per shot, and how to configure the SLM between absorption or dispersive imaging. The image types are actually just integers, but for ease of readability they are organized into a container object called `image_types` which can be imported directly from `kexp`.
 
 We can also choose to run an experiment, take images, but not save the data. This is useful for experiments which repeat the same sequence forever, allowing us to tweak things in real-time and see the effects on different parts of the experiment. You can disable saving of data by passing `save_data=False` to `Base.__init__`. When this is chosen, the data object is not preallocated to include space for the images generated by a run. This is useful if you want to run 10000 repeats so that you can see the effects of your actions in real time, but don't want to preallocate a many GB file on the server (and wait the time that it takes to do so).
 
@@ -65,7 +68,7 @@ Here, I've defined one parameter to be scanned over with the key `t_tof` using t
 
 Once all this is done, you should finish your `prepare` method with `finish_prepare()`. This method accepts a few arguments, most important of which I've explicitly passed in the code above. This causes the experimental runs ("shots") to be taken in random order, and defaults to true if not passed explicitly.
 
-## `run`
+# `run`
 This is the built-in ARTIQ method that refers to everything that will happen during the experiment, including all the code that will be compiled and run on the hardware (Sinara, the crates). Since it generically contains things that will run on the hardware, it must have a `@kernel` decorator. This way the ARTIQ compiler will know to check it and compile for the control system if necessary.
 
 We do not put so much in the `run` method these days, but 2/3 of the following are mandatory.
@@ -76,31 +79,34 @@ This function creates the data file (where the camera GUI `liveOD` will save the
 In the case of experiments which make use of the camera (most of them -- any experiment with `save_data=True`), there is also a handshaking protocol that occurs via the data file between the camera GUI (`liveOD`) and the experiment process, which ensures both ends are ready before proceeding with the experiment.
 
 ### `load_2d_mot`
-While I won't call out every method I use in the example experiment above, the `load_2d_mot` is done here in `run` (before `scan`) since we only need to turn on the 2D MOT once per run -- we have shown that it is sufficient to just kill the 2D MOT beams and the push beam between shots (leaving the field gradient on) to sufficiently suppress the atom flux.
+While I won't call out every method I use in the example experiment above, the `load_2d_mot` is done here in `run` (before `scan`) to make sure the 2D MOT is actually on before the experiment starts. Some of our experiments explicitly turn it on between shots, but not all, so as a safety measure we do this here.
 
 ### `scan`
 This method does a few things in sequence, once per value of the xvar (or per unique set of values, in the case of multiple xvars).
 
-1. Obtain the next set of xvar values to be used.
-2. Use those xvar values to replace the corresponding parameter values for this shot, and compute any derived parameters (say, lists of voltages for a voltage ramp, where the voltage end point is being varied).
-3. Send the updated list of params to the compiled experiment running on the hardware. This is necessary since the parameter updates and derived parameter computations have to happen on the host machine (the PC).
-5. **Run any code that needs to happen between each shot** (`init_scan_kernel`, overridden in `Base`).
-4. **Run the next shot of the experiment** (`scan_kernel`) with the updated parameters.
-5. Step to the next indices (`step_scan`) to be used to index into the xvars for the next shot.
+1. Obtain the next set of xvar values to be used
+2. Use those xvar values to replace the corresponding parameter values for this shot, and compute any derived parameters (say, lists of voltages for a voltage ramp, where the voltage end point is being varied)
+3. Send the updated list of params to the compiled experiment running on the hardware. This is necessary since the parameter updates and derived parameter computations have to happen on the host machine (the PC)
+4. **Run any code that needs to happen between each shot** (`init_scan_kernel`, overridden in `Base`)
+5. **Run the next shot of the experiment** (`scan_kernel`) with the updated parameters
+1. Run code that should happen immediately after each shot (`cleanup_scan_kernel`, overridden in `Base`)
+5. Step to the next indices (`step_scan`) to be used to index into the xvars for the next shot
 
-All of this is behind the scenes, with the most common exception being that one wants to modify the behavior of the `init_scan_kernel`, the code that runs between shots.
+All of this is behind the scenes, with the most common exception being that one wants to modify the behavior of the `init_scan_kernel` or `cleanup_scan_kernel`, the code that runs between shots. These methods are overridden in `kexp.Base`. Any changes made to these will affect every experiment, so unless you are sure this is what you want, it is best practice to instead just modify your `scan_kernel` to reflect the desired behavior.
 
-## The scan_kernel
+For a detailed description of how the scanning code works, see [the wiki page on the scan loop](https://github.com/ucsb-amo/k-exp/wiki/Scan-loop-and-parameter-scanning).
+
+## `scan_kernel`
 This is the experimental sequence, the set of operations you want to do per shot in your experiment. Here I'm loading the mot, releasing it, and waiting some time before absorption imaging. 
 
-Note that the functionalized stages (`mot`, `release`, and `abs_image`) themselves depend on parameters, and so their behavior could be modified by setting an xvar to scan over one of the relevant parameters, even though the parameters do not appear explicitly in the experiment file.
+Note that the functionalized stages (`mot`, `release`, and `abs_image`) themselves depend on parameters, and so their behavior could be modified by setting an xvar to scan over one of the relevant parameters, even though the parameters do not appear explicitly in the experiment file. It is a very common operation while running the machine to press `F12` (or right click + "go to source") to look at how a cooling stage function is written to see which parameters should be scanned to modify its behavior.
 
-For each shot, the value of `self.params.t_tof` will be different, allowing us to piece together what the cloud looks like as it expands over time after being released.
+For each shot in this example, the value of `self.params.t_tof` will be different, allowing us to piece together what the cloud looks like as it expands over time after being released.
 
 # `analyze`
 
 This is always run at the end of each experiment in order to deal with some cleanup tasks, mostly involving the saving of data. 
 
-The `init_kernel` has already created the data file, then the camera GUI (`liveOD`, a separate python process) has written images into the data file.  The last thing the experiment needs to do is format the parameters so that scanned parameters have their values replaced by the lists that were scanned over as xvars. This must happen after the experiment is done, since now the compiled code has executed -- the compiler is type-safe and so gets very fussy if you try to overwrite a float as a list.
+The `init_kernel` has already created the data file, then [the camera GUI (`liveOD`, a separate python process)](https://github.com/ucsb-amo/k-exp/wiki/LiveOD---Camera-acquisition-and-previewer) has written images into the data file.  The last thing the experiment needs to do is format the parameters so that scanned parameters have their values replaced by the lists that were scanned over as xvars. This must happen after the experiment is done, since now the compiled code has executed -- the compiler is type-safe and so gets very fussy if you try to overwrite a float as a list.
 
-Lastly, the experiment checks for the `save_data` flag -- if false, it deletes the data file (in this case, the only purpose of the data file was to do handshaking between the experiment and the camera GUI).
+Lastly, the experiment checks for the `save_data` flag -- if false, it deletes the data file. If this is the case, the only purpose of the data file was to do handshaking between the experiment and the camera GUI.
