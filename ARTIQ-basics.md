@@ -38,7 +38,7 @@ class MyExperiment(EnvExperiment, Base):
         Base.__init__(self)
 ```
 
-For details on how the `Base` class works, see [the corresponding wiki page](https://github.com/ucsb-amo/k-exp/wiki/The-Base-class).
+For details on how the `Base` class works, see [the corresponding wiki page](https://github.com/ucsb-amo/k-exp/wiki/Base-experiment-parent-class).
 
 # Devices and the device database
 The control system hardware has a bunch of cards plugged into a core device (the processor in the Kasli card).
@@ -64,7 +64,7 @@ Whenever we want to control a device on a given card, we need the experiment to 
 
 Obtaining device drivers must be done during the `build()` phase of an experiment.
 
-**Note:** For most devices you will commonly use, the device drivers will likely have already been gotten and assigned to a standardized variable name by the `Base` class. This section is mostly for foundational knowledge. See [the wiki page on the Base class](https://github.com/ucsb-amo/k-exp/wiki/The-Base-class) for what is already defined by the base class.
+**Note:** For most devices you will commonly use, the device drivers will likely have already been gotten and assigned to a standardized variable name by the `Base` class. This section is mostly for foundational knowledge. See [the wiki page on the Base class](https://github.com/ucsb-amo/k-exp/wiki/Base-experiment-parent-class) for what is already defined by the base class.
 
 One will always create an object for the core device, which has key "core" in the db.
 
