@@ -8,11 +8,10 @@ The K machine experimental control and analysis software is organized into five 
 
 | Aspect | Principle |
 |--------|-----------|
-| **Separation of Concerns** | Analysis (waxa), control (waxx), machine-specific (k-exp), theory (k-amo) |
+| **Separation of Concerns** | <ul><li>Analysis (waxa)<li>Control (waxx), <li>Machine-specific config (k-exp)<li>theory (k-amo)<li>testing (k-jam)|
 | **Reusability** | waxx and waxa are machine-agnostic for use across experiments |
 | **Minimal Dependencies** | waxa is lightweight for universal data access |
 | **Intelligent Control** | ARTIQ wrapper classes track state to minimize redundant hardware updates |
-| **Randomization Support** | Dealer class handles shuffle/unshuffle for drift mitigation, Scanner class implements scanning of variables between shots |
 | **Collaborative Safety** | k-jam uses user folders and no branches to avoid notebook merge conflicts. For all other repos, use branches and pull requests |
 
 # Core Packages
@@ -125,8 +124,6 @@ Wrapper classes exist for:
 - `RamanBeamPair`: Coordinated control of Raman beam pairs
 - Oscilloscope interfaces (Keysight, Tektronix)
 
----
-
 ## **k-exp** ([ucsb-amo/k-exp](https://github.com/ucsb-amo/k-exp))
 *Experiments for the K machine*
 
@@ -172,16 +169,19 @@ Cooling sequence methods
 
 ### Experiment Files (`kexp/experiments/`)
 
-User experiments inherit from `Base` (which combines all base classes):
+User experiments inherit from `Base` (which inherits from all base classes from `waxa`, `waxx`, and `kexp`). A typical experiment might look as follows:
 
 ```python
 # Example experiment
-from kexp import Base
+from kexp import Base, cameras, img_types as img
 from artiq.experiment import EnvExperiment
 
 class my_experiment(EnvExperiment, Base):
     def prepare(self):
-        Base.__init__(self, setup_camera=True, save_data=True)
+        Base.__init__(self, 
+                        camera_select = cameras.xy_basler,
+                        imaging_type = img.ABSORPTION,
+                        setup_camera=True, save_data=True)
         self.xvar('t_tof', np.linspace(1, 20, 10) * 1.e-3)
         self.finish_prepare()
     
@@ -284,13 +284,11 @@ k-jam/
 
 ##### Rules for k-jam
 
-1. **Users should NEVER directly modify files in another user's folder**
+1. **Users should <u>NEVER</u> directly modify files in another user's folder**
 2. If you need someone else's notebook, **copy it to your own folder first**
 3. **No branches** — commit directly to `main`
 4. Use for quick prototyping, exploratory analysis, and testing
 5. Once code matures, consider moving it to waxa or k-exp
-
----
 
 ## Installation Notes
 
