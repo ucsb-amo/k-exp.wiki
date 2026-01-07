@@ -4,7 +4,7 @@ You can get it back. Follow these instructions exactly.
 
 * Delete the `.venv` folder, which if you followed instructions should be in the user folder at `%USERNAME%/.venv`.
 
-    * If the system complains about admin privileges, you can remove it from command line by running `rmdir /s %USERNAME%/.venv`. Be careful with this, there is no going back.
+    * If the system complains about admin privileges, you can remove it from command line by running `rmdir /s .venv` in your user folder (or wherever you have your venv). Be careful with this, there is no going back.
 
 * Create a new virtual environment the same way described in the [PC Setup page on weldwiki](https://github.com/weldlabucsb/weldwiki/wiki/PC-Setup):
     ```cmd
