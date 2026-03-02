@@ -32,7 +32,7 @@ The Monitor system enables real-time control of hardware devices (DDS, TTL, DAC)
 The Monitor is initialized in `kexp` with the server IP address passed as an argument:
 
 ```python
-# In kexp/base/base. py (simplified)
+# In kexp/base/base.py (simplified)
 class Base(... ):
     def __init__(self, ... ):
         # ...
@@ -48,7 +48,7 @@ class Base(... ):
 The IP and file path are typically defined in a config file:
 
 ```python
-# kexp/config/monitor_config.py
+# kexp/config/ip.py
 MONITOR_SERVER_IP = "192.168.1.100"  # Machine running the monitor server
 MONITOR_SERVER_PORT = 5555
 DEVICE_STATE_JSON_PATH = r"C:\path\to\device_state_config.json"
