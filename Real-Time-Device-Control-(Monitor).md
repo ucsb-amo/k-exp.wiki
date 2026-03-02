@@ -36,7 +36,7 @@ The Monitor is initialized in `kexp` with the server IP address passed as an arg
 class Base(... ):
     def __init__(self, ... ):
         # ...
-        from kexp.config.monitor_config import MONITOR_SERVER_IP, DEVICE_STATE_JSON_PATH
+        from kexp.config.ip import MONITOR_SERVER_IP, DEVICE_STATE_JSON_PATH
         
         self.monitor = Monitor(
             expt=self,
