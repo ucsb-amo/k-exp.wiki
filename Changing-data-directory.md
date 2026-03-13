@@ -1,2 +1,1 @@
-To change data directory to local directories, use the instructions here. If connection to the bananastand prompts a login, use the pwd stored in map network drives. 
-[Read this](https://docs.google.com/document/d/11tzbmMhPQ-lycEPc1OWHo9MnWyrR9bsQly9bz8DF_WQ/edit?tab=t.6qg6k23kyl9o)
+To change data directory to local directories, use the instructions [here](https://docs.google.com/document/d/11tzbmMhPQ-lycEPc1OWHo9MnWyrR9bsQly9bz8DF_WQ/edit?tab=t.6qg6k23kyl9o). If connection to the bananastand prompts a login, use the pwd stored in map network drives. 
