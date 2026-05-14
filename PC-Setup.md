@@ -1,0 +1,1 @@
+See [the page for setting up a new PC on the weldlabucsb wiki](https://github.com/weldlabucsb/weldwiki/wiki/PC-Setup)
