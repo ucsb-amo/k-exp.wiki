@@ -1,4 +1,5 @@
 # Start Here
+*   [PC Setup](https://github.com/ucsb-amo/k-exp/wiki/PC-Setup)
 *   [Repositories and design philosophy](Repositories-and-design-philosophy)
 *   [Standard terminology](Standard-terminology)
 *   [Quick-start - writing an experiment](Quick-Start---anatomy-of-an-experiment)
