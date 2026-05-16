@@ -62,6 +62,7 @@ A TTL is for digital control. ARTIQ TTLs go from ~0 V in the off/low state to ~4
 TTLs are added in `kexp.config.ttl_id.py` in a class called `ttl_frame`. We assign a specific TTL channel to an attribute of the `ttl_frame` with the methods `assign_ttl_out` and `assign_ttl_in`.
 
 A TTL can be identified as an In or Out TTL by two methods. There is an LED for each set of four TTL channels on an ARTIQ TTL card, which will be lit up green if the set is for output, or red if the set is for input.
+The simplest way to work out which number in ttl_id corresponds with a given actual TTL is just to work down from the top left (eg the top left TTL of the Shuttler crate is the line_trigger input, which is number 40). To find id = 48, go down by 8 (likely to the next column).
 
 **----- incomplete -- finish this later ----**
 
