@@ -4,72 +4,55 @@
 
 ## Overview
 
-LiveOD is a real-time image acquisition and display system that shows optical density (OD) images, atom counts, and fit results as an experiment runs. It runs as a separate GUI application that coordinates with the ARTIQ experiment to capture images from the camera and display them shot-by-shot. 
+LiveOD is a real-time image acquisition and display system that shows optical density (OD) images, atom counts, and fit results as an experiment runs. It runs as a separate GUI application that coordinates with the ARTIQ experiment to capture images from the camera and display them shot-by-shot.
 
-**Key insight**:  The LiveOD GUI controls the camera, not the experiment. The experiment and GUI coordinate via flags in a shared HDF5 data file.
+**Key insight**: The LiveOD GUI controls the camera, not the experiment. The experiment and GUI coordinate via a **ZMQ REQ/REP channel** (primary path) with an HDF5-flag handshake as a legacy fallback.
 
 ### System Architecture
+
+The LiveOD GUI embeds a `LiveODServer` (a `WaxxServer` / `QThread`) that:
+- Binds a ZMQ REP socket on a random port at startup
+- Broadcasts its address via UDP beacon (port 50099, `server_id = "live_od"`)
+
+The experiment process contains a `LiveODClient` (a `WaxxClient`) that:
+- Listens for the UDP beacon and connects to the ZMQ server automatically — no hard-coded IP needed
+- Sends `INIT_RUN`, `WAIT_CAM_READY`, `SHOT_COMPLETE`, and `END_RUN` messages
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │                                                                             │
-│   ARTIQ Experiment                              LiveOD GUI                  │
-│   ════════════════                              ══════════                  │
+│   Experiment process                            LiveOD GUI process          │
+│   ══════════════════                            ═══════════════════         │
 │                                                                             │
-│   ┌──────────────┐     1. Creates file     ┌──────────────────┐             │
-│   │              │ ───────────────────────►│                  │             │
-│   │   prepare()  │                         │   CameraMother   │             │
-│   │              │                         │   (file watcher) │             │
-│   └──────────────┘                         │                  │             │
-│         │                                  └────────┬─────────┘             │
-│         │                                           │                       │
-│         ▼                                           │ 2. Detects new file   │
-│   ┌──────────────┐                                  ▼                       │
-│   │              │                         ┌──────────────────┐             │
-│   │  init_kernel │                         │                  │             │
-│   │              │◄────── Handshake ──────►│   CameraBaby     │             │
-│   │              │      (via HDF5 flags)   │   (camera ctrl)  │             │
-│   └──────────────┘                         │                  │             │
-│         │                                  └──────────────────┘             │
-│         │                                                                   │
-│         ▼                                                                   │
+│   ┌──────────────┐  ZMQ INIT_RUN ───────────► ┌────────────────────┐       │
+│   │              │                             │   LiveODServer     │       │
+│   │   prepare()  │                             │   (WaxxServer +    │       │
+│   │              │ ◄── "ok" ──────────────────  │    QThread)        │       │
+│   └──────────────┘                             └────────┬───────────┘       │
+│         │                                               │                   │
+│         ▼                                               │ new_run_signal    │
+│   ┌──────────────┐  ZMQ WAIT_CAM_READY ──────►         │                   │
+│   │              │ ◄── "ok" (blocks until ──           ▼                   │
+│   │  init_kernel │         cam ready)        ┌────────────────────┐        │
+│   │              │                           │   CameraBaby       │        │
+│   └──────────────┘                           │   (spawned per run)│        │
+│         │                                    └────────┬───────────┘        │
+│         │                                             │                    │
+│         ▼                                             │                    │
 │  ┌──────────────────────────────────────────────────────────────────────┐   │
 │  │                              scan()                                  │   │
-│  │  ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┐   │   │
-│  │    Experiment               │              LiveOD                    │   │
-│  │  │                          │                                     │  │   │
-│  │       ┌────────────┐        │                                        │   │
-│  │  │    │ TTL pulse  │ ───────┼──────► ┌────────────────────┐       │  │   │
-│  │       │ to camera  │        │        │ Capture image      │          │   │
-│  │  │    └────────────┘        │        │ from camera        │       │  │   │
-│  │                             │        └─────────┬──────────┘          │   │
-│  │  │                          │                  │                  │  │   │
-│  │                             │                  ▼                     │   │
-│  │  │                          │        ┌────────────────────┐       │  │   │
-│  │                             │        │ Save image to HDF5 │          │   │
-│  │  │                          │        │ (DataHandler)      │       │  │   │
-│  │                             │        └─────────┬──────────┘          │   │
-│  │  │                          │                  │                  │  │   │
-│  │                             │                  ▼                     │   │
-│  │  │                          │        ┌────────────────────┐       │  │   │
-│  │                             │        │ Compute OD         │          │   │
-│  │  │                          │        │ (Analyzer)         │       │  │   │
-│  │                             │        └─────────┬──────────┘          │   │
-│  │  │                          │                  │                  │  │   │
-│  │                             │                  ▼                     │   │
-│  │  │                          │        ┌────────────────────┐       │  │   │
-│  │                             │        │ Display OD image   │          │   │
-│  │  │                          │        │ (LiveODViewer)     │       │  │   │
-│  │                             │        └────────────────────┘          │   │
-│  │  │    ┌────────────┐        │                                     │  │   │
-│  │       │ Check file │        │                                        │   │
-│  │  │    │ exists     │        │                                     │  │   │
-│  │       └────────────┘        │                                        │   │
-│  │  │                          │                                     │  │   │
-│  │   ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┼ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─    │   │
-│  │                             │                                        │   │
-│  │                      (repeat for each shot)                          │   │
+│  │       ┌────────────┐                   ┌────────────────────┐        │   │
+│  │       │ TTL pulse  │ ────────────────► │ Capture image      │        │   │
+│  │       │ to camera  │                   │ from camera        │        │   │
+│  │       └────────────┘                   └─────────┬──────────┘        │   │
+│  │  ZMQ SHOT_COMPLETE ──────────────────►           │ Save → HDF5       │   │
+│  │  ◄── "ok" ─────────────────────────────          │ Compute OD        │   │
+│  │                                                   │ Display           │   │
+│  │                      (repeat for each shot)       └───────────────────┘   │
 │  └──────────────────────────────────────────────────────────────────────┘   │
+│         │                                                                   │
+│   ZMQ END_RUN ────────────────────────────────────────────────────────►     │
+│   ◄── "ok" (blocks until file saved + unshuffled) ─────────────────────     │
 │         │                                                                   │
 │         ▼                                                                   │
 │   ┌──────────────┐                                                          │
@@ -81,14 +64,14 @@ LiveOD is a real-time image acquisition and display system that shows optical de
 
 ### Data Flow Summary
 
-1. **Experiment creates HDF5 file** during `prepare()` with camera parameters and `camera_ready = 0`
-2. **CameraMother detects** the new file (matches run ID)
-3. **CameraBaby spawns**, reads parameters, opens camera, and performs **handshake**
-4. **Experiment proceeds** with scan loop:
+1. **Experiment sends `INIT_RUN`** via ZMQ at the start of `prepare()`.  The server creates the HDF5 file, emits `new_run_signal` to spawn a `CameraBaby`, and replies `"ok"`.
+2. **`CameraBaby` opens the camera** and sets its ready event.
+3. **Experiment sends `WAIT_CAM_READY`** during `init_kernel()`.  The ZMQ call blocks until the server's camera-ready event fires, then replies `"ok"`.
+4. **Experiment proceeds with scan loop:**
    - Sends TTL trigger to camera
    - LiveOD captures image, saves to HDF5, computes OD, displays
-   - Experiment checks if data file still exists (abort detection)
-5. **Repeat** for each shot until scan completes
+   - Experiment sends `SHOT_COMPLETE` after each trigger; server replies `"ok"` and emits shot-progress signal
+5. **Experiment sends `END_RUN`** in `analyze()` (via `self.end()`).  The server finalises the HDF5 file (parameter update, unshuffling) and replies `"ok"` once done.
 
 ---
 
@@ -355,9 +338,8 @@ When you click Reset:
 
 ### LiveOD not detecting experiments
 
-1. **Check run ID match** — The file's run ID must match `run_id.py`
-2. **Check data directory** — Ensure `DATA_DIR` environment variable is set correctly
-3. **Check file creation** — Is the experiment actually creating an HDF5 file?
+1. **Check that LiveOD is running before the experiment** — `LiveODClient` in the experiment will raise a `RuntimeError` in `prepare()` if it cannot find the server beacon within the discovery timeout.
+2. **Check beacon reception** — Is the LiveOD GUI machine on the same LAN as the experiment machine?  See [Network and Firewall Setup](Network-and-Firewall-Setup) if beacons are not getting through.
 
 ### Camera not connecting
 

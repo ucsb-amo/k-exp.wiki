@@ -27,32 +27,39 @@ The Monitor system enables real-time control of hardware devices (DDS, TTL, DAC)
 
 ## How the Monitor Works
 
-### Initialization and IP Configuration
+### Initialization and Server Discovery
 
-The Monitor is initialized in `kexp` with the server IP address passed as an argument:
+The Monitor is initialized in `kexp` with just the path to the device-state JSON
+file — no IP address is needed.  The underlying `MonitorClient` (which inherits
+from `WaxxClient`) automatically discovers the Monitor Server via the **UDP
+service-discovery beacon** broadcast by `WaxxServer` on port 50099:
 
 ```python
-# In kexp/base/base.py (simplified)
-class Base(... ):
-    def __init__(self, ... ):
-        # ...
-        from kexp.config.ip import MONITOR_SERVER_IP, DEVICE_STATE_JSON_PATH
-        
-        self.monitor = Monitor(
-            expt=self,
-            monitor_server_ip=MONITOR_SERVER_IP,
-            device_state_json_path=DEVICE_STATE_JSON_PATH
-        )
+# kexp/base/clients.py (simplified)
+from kexp.config.ip import MONITOR_STATE_FILEPATH
+from waxx.base import Monitor
+
+class Clients():
+    def __init__(self):
+        self.monitor = Monitor(self,
+                               device_state_json_path=MONITOR_STATE_FILEPATH)
 ```
 
-The IP and file path are typically defined in a config file:
+The only config needed is the local path to the JSON file:
 
 ```python
 # kexp/config/ip.py
-MONITOR_SERVER_IP = "192.168.1.100"  # Machine running the monitor server
-MONITOR_SERVER_PORT = 5555
-DEVICE_STATE_JSON_PATH = r"C:\path\to\device_state_config.json"
+MONITOR_STATE_FILEPATH = os.path.join(DATA_DIR, 'device_state_config.json')
 ```
+
+`Monitor.__init__` creates a `MonitorClient` internally.  When
+`MonitorClient()` is constructed it listens on the LAN for a UDP beacon from
+the Monitor Server (server ID `"monitor"`).  Once the beacon is received the
+client stores the server's IP and ephemeral TCP port automatically — no
+hard-coded IP address anywhere.
+
+See [Network and Firewall Setup](Network-and-Firewall-Setup) for the one-time
+firewall configuration required for beacon packets to reach across machines.
 
 ### The JSON Configuration File
 
@@ -412,7 +419,7 @@ This means:
 ### Monitor not restarting after experiment
 
 1. **Check that `end()` is called** — Must be in `analyze()` method
-2. **Check server connection** — Is the IP address correct?
+2. **Check server discovery** — Is the Monitor Server process running on the server PC?  If `MonitorClient` cannot find the beacon it will raise a `RuntimeError` in `prepare()`.  Check that the server machine's Python firewall rules allow UDP port 50099 (see [Network and Firewall Setup](Network-and-Firewall-Setup)).
 3. **Click Reset** — On either the Server GUI or Device State GUI
 
 ### GUI shows stale values
