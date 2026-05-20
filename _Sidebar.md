@@ -1,6 +1,7 @@
 # Start Here
 *   [PC Setup](https://github.com/ucsb-amo/k-exp/wiki/PC-Setup)
-*   [Networking intro](https://github.com/ucsb-amo/k-exp/wiki/Network-and-Firewall-Setup)
+*   [Network and Firewall Setup](https://github.com/ucsb-amo/k-exp/wiki/Network-and-Firewall-Setup)
+*   [Intro to networking concepts](https://github.com/ucsb-amo/k-exp/wiki/Networking-intro)
 *   [Repositories and design philosophy](Repositories-and-design-philosophy)
 *   [Standard terminology](Standard-terminology)
 *   [Quick-start - writing an experiment](Quick-Start---anatomy-of-an-experiment)
