@@ -18,7 +18,7 @@ needs to recreate the exact same environment.
 
 **Steps:**
 
-1. Delete the broken `.venv` folder.  It lives at `%code%\.venv`.
+1. (Optional) If the environment seems really fucked, delete the broken `.venv` folder.  It lives at `%code%\.venv`.
 
     ```cmd
     rmdir /s /q %code%\.venv
