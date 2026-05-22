@@ -96,9 +96,9 @@ Use `save_data=False` when testing a sequence you don't need to keep, or for exp
 Controls whether the experiment attempts to contact the liveOD server at all.
 
 - **`False`** (default): a connection to the server is established at the start of `prepare()`.  If the server is not found, the experiment raises an error and does not run.
-- **`True`**: no connection is attempted.  The experiment proceeds even if liveOD is not running.
+- **`True`**: no connection is attempted.  The experiment proceeds even if liveOD is not running.  Additionally, `setup_camera` and `save_data` are both forced to `False` — liveOD is not involved in camera setup or data saving at all.
 
-Use `suppress_live_od=True` when the cameras are not connected or the server is not running — for example, when testing a hardware sequence that doesn't use imaging, or running an experiment from a machine that can't reach the server.
+Use `suppress_live_od=True` for purely hardware-control runs where imaging is not needed and no data file should be written — for example, coil calibrations, hardware tests, or sequences run from a machine that can't reach the liveOD server.
 
 ---
 
