@@ -48,6 +48,14 @@ needs to recreate the exact same environment.
 That's it.  Restart any open terminal windows so they pick up the fresh `kpy`
 environment, and you're back.
 
+Copy-pastable for the lazy:
+
+    ```cmd
+    robocopy "G:\Shared drives\Tweezers\Environments and Profiles\kpy" %code%
+    uv venv --python 3.13 --prompt kpy
+    uv sync
+    ```
+
 ---
 
 # Saving a new environment snapshot
