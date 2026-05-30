@@ -51,6 +51,7 @@ environment, and you're back.
 Copy-pastable for the lazy:
 
 ```cmd
+cd %code%
 robocopy "G:\Shared drives\Tweezers\Environments and Profiles\kpy" %code%
 uv venv --python 3.13 --prompt kpy
 uv sync
@@ -68,8 +69,7 @@ cd %code%
 uv lock
 ```
 
-Then copy `uv.lock` (and `pyproject.toml` if it changed) into a dated folder on
-the shared drive:
+Then make a backup of the existing files on the drive, then overwrite them with your `uv.lock` (and `pyproject.toml` if it changed). The path on the drive is below:
 
 ```
 G:\Shared drives\Tweezers\Environments and Profiles\kpy\
