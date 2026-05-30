@@ -50,11 +50,11 @@ environment, and you're back.
 
 Copy-pastable for the lazy:
 
-    ```cmd
-    robocopy "G:\Shared drives\Tweezers\Environments and Profiles\kpy" %code%
-    uv venv --python 3.13 --prompt kpy
-    uv sync
-    ```
+```cmd
+robocopy "G:\Shared drives\Tweezers\Environments and Profiles\kpy" %code%
+uv venv --python 3.13 --prompt kpy
+uv sync
+```
 
 ---
 
