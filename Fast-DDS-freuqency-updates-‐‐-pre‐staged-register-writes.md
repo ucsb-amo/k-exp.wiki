@@ -1,0 +1,134 @@
+```markdown
+# Raman Beam Fast Frequency Update (FFU) System
+
+The FFU system in `RamanBeamPair` minimizes SPI bus transactions when updating both DDS frequencies on the hot path (e.g., inside a tight scan loop).
+
+---
+
+## The Two Modes
+
+**Safe mode (`stage_ffu`):** Each `set_frequency_fast` call writes the full SPI transaction: address byte → config → data → io_update.
+
+**Aggressive mode (`stage_ffua`):** Pre-writes the FTW register address and SPI config words *in slack* (during dead time between pulses). The hot path then only writes the 32-bit data word — the shortest possible transaction.
+
+---
+
+## The Staging Mechanism
+
+Each SPI transaction is split into two phases:
+
+1. **Stage (in slack):** write address + config words → sets up the SPI bus to be ready
+2. **Consume (hot path):** write only the data word → minimum latency
+
+### `stage_ffu` (safe)
+Pre-writes only the 8-bit SPI config header for both DDS channels. Sets `_fast_freq_stage_valid = 1`.
+
+### `stage_ffua` (aggressive)
+For each DDS, pre-writes three things in advance:
+
+```
+config(8-bit) → address byte (FTW register = 0x07 << 24) → config(32-bit, SPI_END)
+```
+
+The SPI bus is now pointed at the FTW register and configured to accept 32 bits. Sets:
+- `_fast_freq_addr_pending0/1 = 1` — address pre-written for each DDS
+- `_aggressive_config_pending0/1 = 1` — 32-bit config also pre-written
+- `_fast_freq_pending_token = current event token`
+
+#### Guard Against Double-Staging
+In `stage_ffua`, calling it twice before a consume is a no-op:
+
+```python
+if self._fast_freq_addr_pending0 == 1 or self._fast_freq_addr_pending1 == 1:
+    return  # already staged, skip
+```
+
+In `stage_ffu`, a double-call instead *invalidates* state (a second header write would corrupt the bus state).
+
+---
+
+## The Token System
+
+Tokens prevent a stale pre-stage from being consumed after the state has been invalidated.
+
+| Field | Role |
+|---|---|
+| `_fast_freq_event_token` | Generation counter — increments every time state is invalidated |
+| `_fast_freq_pending_token` | Set to `event_token` at stage time |
+
+Before consuming in `set_frequency_fast`:
+
+```python
+token_ok = self._fast_freq_pending_token == self._fast_freq_event_token
+```
+
+If `set()` is called between a stage and a consume (which calls `_invalidate_fast_frequency_update_state`, incrementing `event_token`), the tokens won't match and the aggressive path is skipped safely.
+
+---
+
+## `set_frequency_fast` Hot Path Logic
+
+The method decides which path to take:
+
+```python
+use_aggressive = (
+    aggressive_enabled == 1         AND
+    addr_pending0 == 1              AND
+    addr_pending1 == 1              AND
+    config_pending0 == 1            AND
+    config_pending1 == 1            AND
+    pending_token == event_token        # stage is still valid
+)
+```
+
+**Aggressive path:** writes only `bus.write(ftw0)` and `bus.write(ftw1)` in parallel, then io_update.
+
+**Safe fallback:**
+- If there's a stale pending address, invalidate first (prevents SPI corruption)
+- If stage isn't valid, call `stage_ffu()` to write headers now
+- Then write full address + config + data for both channels in parallel
+
+After either path, `reset_fast_frequency_update_stage()` clears all pending flags (but does **not** increment `event_token` — the current generation is still valid, just unstaged).
+
+---
+
+## Typical Usage Pattern
+
+```python
+# Setup — configures RAM profile on AD9910 and performs the first stage
+self.set_up_fast_frequency_update(aggressive_mode=1)
+
+# In the scan loop:
+self.stage_ffua()              # pre-write address in slack
+self.set_frequency_fast(f)    # hot path: data only + io_update
+
+# Teardown
+self.clean_up_fast_frequency_update()
+```
+
+---
+
+## `clean_up_fast_frequency_update`
+
+Cleanup is required because `set_up_fast_frequency_update` places the AD9910 into **RAM mode** (`ram_enable=1`, `RAM_DEST_POW`) to enable fast FTW-only updates. Cleanup reverses this.
+
+The sequence:
+
+1. **`_finish_pending_fast_frequency_update`** — if an address is still pre-staged but never consumed, completes the transaction by writing the current FTW data. This drains the SPI bus cleanly rather than leaving it in a half-written state. Guarded by the token check.
+2. **`_invalidate_fast_frequency_update_state`** — increments `event_token`, clears all pending flags.
+3. Resets `aggressive_enabled` and config-pending flags.
+4. **`_restore_default_profile_mode`** — writes CFR1 to disable RAM mode (`ram_enable=0`) and re-enable normal single-tone profile operation, then pulses io_update.
+
+---
+
+## Flag Reference
+
+| Flag | Set by | Cleared by | Meaning |
+|---|---|---|---|
+| `_fast_freq_stage_valid` | `stage_ffu` | `_invalidate_...`, `reset_...` | 8-bit header pre-written (safe mode) |
+| `_fast_freq_addr_pending0/1` | `stage_ffua` | `reset_...`, `_invalidate_...` | FTW address pre-written for DDS 0/1 |
+| `_aggressive_config_pending0/1` | `stage_ffua` | `reset_...`, `_invalidate_...` | 32-bit SPI config pre-written for DDS 0/1 |
+| `_fast_freq_pending_token` | `stage_ffua` | `reset_...`, `_invalidate_...` | Generation at which stage was written |
+| `_fast_freq_event_token` | `_invalidate_...` (increments) | Never reset | Current valid generation counter |
+| `_fast_freq_aggressive_enabled` | `set_up_ffu`, `enable_aggressive_ffu` | `clean_up_ffu` | Aggressive mode on/off |
+```
