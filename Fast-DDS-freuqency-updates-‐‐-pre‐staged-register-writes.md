@@ -1,4 +1,3 @@
-```markdown
 # Raman Beam Fast Frequency Update (FFU) System
 
 The FFU system in `RamanBeamPair` minimizes SPI bus transactions when updating both DDS frequencies on the hot path (e.g., inside a tight scan loop).
@@ -131,4 +130,3 @@ The sequence:
 | `_fast_freq_pending_token` | `stage_ffua` | `reset_...`, `_invalidate_...` | Generation at which stage was written |
 | `_fast_freq_event_token` | `_invalidate_...` (increments) | Never reset | Current valid generation counter |
 | `_fast_freq_aggressive_enabled` | `set_up_ffu`, `enable_aggressive_ffu` | `clean_up_ffu` | Aggressive mode on/off |
-```
