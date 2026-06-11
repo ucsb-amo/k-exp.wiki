@@ -33,6 +33,24 @@ The three sources are decoupled:
 
 This is why the hot path can update frequency with a single 32-bit write rather than a full profile update.
 
+**4. Profile used**
+The RAM profile is written into `urukul.DEFAULT_PROFILE` (profile 7). Since all AD9910s on a Urukul card share the same profile select pins (F0/F1/F2) driven by the CPLD, all chips on the card simultaneously track the same active profile number. However, the other channels are unaffected in practice: their `ram_enable=0` (they remain in single-tone mode), so the profile RAM configuration is irrelevant to them regardless of which profile number is selected.
+
+---
+
+## Effect on Other AD9910 Chips on the Same Urukul CPLD
+
+Three resources are shared across all four AD9910s on a Urukul v1.5 card:
+
+**SPI writes (CFR1, CFR2, RAM, set_mu) — chip-select gated, safe.**
+All register writes are addressed via chip select. The other channels on the CPLD are not touched.
+
+**Profile select lines (F0/F1/F2) — shared, benign.**
+Profile selection is board-wide. As noted above, this has no effect on channels still in single-tone mode (`ram_enable=0`).
+
+**`io_update` — shared, conditionally relevant.**
+The io_update line is driven by the CPLD and pulses all four AD9910s simultaneously. In normal operation this is benign: if the other channels have not had their staging registers modified, the latch is a no-op. The one case where a shared io_update has a real effect is if another channel has `phase_autoclear=1` set in CFR1 — in that configuration, each io_update resets the phase accumulator to zero, producing a phase discontinuity. In ARTIQ, `phase_autoclear=1` is set automatically when a DDS channel is programmed in `PHASE_MODE_ABSOLUTE` or `PHASE_MODE_TRACKING` mode (i.e., anything other than `PHASE_MODE_CONTINUOUS`). A channel in continuous phase mode (`phase_autoclear=0`) is unaffected by the shared io_update pulses from the Raman FFU system.
+
 ---
 
 ## The Two Modes
@@ -147,7 +165,7 @@ The sequence:
 1. **`_finish_pending_fast_frequency_update`** — if an address is still pre-staged but never consumed, completes the transaction by writing the current FTW data. This drains the SPI bus cleanly rather than leaving it in a half-written state. Guarded by the token check.
 2. **`_invalidate_fast_frequency_update_state`** — increments `event_token`, clears all pending flags.
 3. Resets `aggressive_enabled` and config-pending flags.
-4. **`_restore_default_profile_mode`** — writes CFR1 to disable RAM mode (`ram_enable=0`, `osk_enable=0`) and re-enable normal single-tone profile operation, then pulses io_update.
+4. **`_restore_default_profile_mode`** — writes CFR1 to disable RAM mode (`ram_enable=0`) and re-enable normal single-tone profile operation, then pulses io_update.
 
 ---
 
