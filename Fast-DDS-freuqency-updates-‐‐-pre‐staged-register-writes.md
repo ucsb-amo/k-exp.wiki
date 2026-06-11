@@ -4,6 +4,37 @@ The FFU system in `RamanBeamPair` minimizes SPI bus transactions when updating b
 
 ---
 
+## AD9910 Profile Configuration for Fast Updates
+
+Before the fast update loop begins, `_configure_ffua_profile` (called by `set_up_fast_frequency_update`) reconfigures each AD9910 so that **only the FTW register needs to be written** to change frequency — no amplitude or phase data needs to accompany it.
+
+This is achieved through three cooperating settings:
+
+**1. RAM mode sourcing POW (`ram_enable=1`, `RAM_DEST_POW`)**
+The AD9910 is placed in RAM playback mode, but the RAM is loaded with a single entry containing only the phase offset word (POW) for that channel:
+
+```python
+ram_word = int32((self.dds._pow << 16))  # ASF bits ignored in RAM_DEST_POW mode
+```
+
+With `RAM_MODE_DIRECTSWITCH` and a single-entry RAM, the phase is permanently fixed at the pre-programmed POW value. The DDS reads phase from RAM and frequency from the FTW register — these two sources are independent, so writing only the FTW register is sufficient to change frequency without disturbing phase.
+
+**2. OSK enable (`osk_enable=1`) with ASF profile disabled (`asf_profile_enable=0`)**
+`osk_enable=1` routes amplitude control through the Output Shift Keying (OSK) / ASF register path. `asf_profile_enable=0` prevents the profile RAM from overwriting the ASF. Together, amplitude is locked to the value in the ASF register (set once via `set_mu`) and is not affected by subsequent FTW writes.
+
+**3. Net result**
+The three sources are decoupled:
+
+| Parameter | Source during fast updates |
+|---|---|
+| Frequency | FTW register (written each pulse) |
+| Phase | RAM (single fixed POW entry, never rewritten) |
+| Amplitude | ASF register (set once, never rewritten) |
+
+This is why the hot path can update frequency with a single 32-bit write rather than a full profile update.
+
+---
+
 ## The Two Modes
 
 **Safe mode (`stage_ffu`):** Each `set_frequency_fast` call writes the full SPI transaction: address byte → config → data → io_update.
@@ -94,7 +125,7 @@ After either path, `reset_fast_frequency_update_stage()` clears all pending flag
 ## Typical Usage Pattern
 
 ```python
-# Setup — configures RAM profile on AD9910 and performs the first stage
+# Setup — configures RAM/OSK profile on AD9910 and performs the first stage
 self.set_up_fast_frequency_update(aggressive_mode=1)
 
 # In the scan loop:
@@ -109,14 +140,14 @@ self.clean_up_fast_frequency_update()
 
 ## `clean_up_fast_frequency_update`
 
-Cleanup is required because `set_up_fast_frequency_update` places the AD9910 into **RAM mode** (`ram_enable=1`, `RAM_DEST_POW`) to enable fast FTW-only updates. Cleanup reverses this.
+Cleanup is required because `set_up_fast_frequency_update` places the AD9910 into **RAM mode** (`ram_enable=1`, `RAM_DEST_POW`, `osk_enable=1`). Cleanup reverses this back to normal single-tone operation.
 
 The sequence:
 
 1. **`_finish_pending_fast_frequency_update`** — if an address is still pre-staged but never consumed, completes the transaction by writing the current FTW data. This drains the SPI bus cleanly rather than leaving it in a half-written state. Guarded by the token check.
 2. **`_invalidate_fast_frequency_update_state`** — increments `event_token`, clears all pending flags.
 3. Resets `aggressive_enabled` and config-pending flags.
-4. **`_restore_default_profile_mode`** — writes CFR1 to disable RAM mode (`ram_enable=0`) and re-enable normal single-tone profile operation, then pulses io_update.
+4. **`_restore_default_profile_mode`** — writes CFR1 to disable RAM mode (`ram_enable=0`, `osk_enable=0`) and re-enable normal single-tone profile operation, then pulses io_update.
 
 ---
 
