@@ -13,6 +13,8 @@ liveOD has two parts:
 
 **Experiments can be run from any computer on the lab network** — they contact the liveOD server automatically and do not need to be on the same machine as the cameras.  The server must be running before you submit an experiment; if it isn't, the experiment will fail at startup.
 
+**Why is imaging a separate program at all?** Images don't go to the ARTIQ hardware or into the experiment's own Python process. Splitting camera capture and OD computation into a separate process keeps the experiment's host side free to do things the compiled ARTIQ language can't — heavier host-side computation, or talking to the AWG and other devices over serial. It also means the camera can live on a different machine from the one running the experiment.
+
 ---
 
 ## How it works
