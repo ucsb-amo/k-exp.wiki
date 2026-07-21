@@ -47,8 +47,7 @@ Key features:
 Handles data organization for randomized acquisition.
 
 The Dealer class is critical for:
-- **Assigning xvars in experiments**
-- **Shuffling xvars before acquisition**: Randomizes the order of independent variable values to reduce systematic effects from drifts
+- **Shuffling xvars before acquisition**: Randomizes the order of independent variable values to reduce systematic effects from drifts (xvars are *defined* by `Scanner.xvar`, in waxx — the Dealer handles the shuffling/repeating/dealing)
 - **Unshuffling after acquisition**: Restores data to logical order for analysis
 - **Repeat handling**: Manages multiple measurements at each xvar value
 - **Image ROI operations**: Deals images into PWA (probe with atoms), PWOA (probe without atoms), and dark frames
@@ -59,7 +58,7 @@ The Dealer class is critical for:
 - `ROI` class: Manages regions of interest with Excel spreadsheet persistence
 
 **Data I/O**: 
-- `DataSaver` class: Creates and writes HDF5 files with experiment data
+- `DataSaver` class: reads/writes the HDF5 data files. (In normal running the file is created and images are written by the liveOD server; `DataSaver` is the underlying machinery, and is also used as a direct fallback path.)
 - `load_atomdata()`: Convenience function to load data by run index
 - `server_talk.py`: Handles network file path resolution and run ID management
 
@@ -188,7 +187,7 @@ class my_experiment(EnvExperiment, Base):
     @kernel
     def scan_kernel(self):
         self.mot(self.p.t_mot_load)
-        self.gm()
+        self.gm(self.p.t_gm)
         self.release()
         delay(self.p.t_tof)
         self.abs_image()
@@ -196,7 +195,7 @@ class my_experiment(EnvExperiment, Base):
     @kernel
     def run(self):
         self.init_kernel()
-        self.load_2D_mot()
+        self.load_2D_mot(self.p.t_2D_mot_load_delay)
         self.scan()
 ```
 
