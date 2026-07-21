@@ -4,7 +4,7 @@ For each of the devices on ARTIQ, we have a wrapper class that simplifies or ext
 
 Since it would be cumbersome to have every channel of every device be its own attribute of the experiment, all device objects of the same class are grouped within a "frame" object. The frame class for each device type has an attribute for each device object, and additionally provides some useful functions for operating on every device of a given type. 
 
-The frame classes are defined in `kexp\control\config\`, where you will find an "id" file for each device type -- they are placed here since the assignment of I/O to the software objects is spiritually a type of configuration for the experiment.
+The frame classes are defined in `kexp\config\`, where you will find an "id" file for each device type -- they are placed here since the assignment of I/O to the software objects is spiritually a type of configuration for the experiment.
 
 The different device objects are instantiated within the `__init__` of their respective frame class. This is done by an "assign" method that does some of the lifting in order to make the device assignments as human readable as possible.
 
