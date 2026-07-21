@@ -12,7 +12,7 @@ ad_sliced = ad.slice_atomdata(
     which_xvar_idx=0,        # which xvar axis to cut along
     ignore_repeats=False,    # see "Repeats" below
     xvar_value=None,         # alternative to which_shot_idx — select by value
-    xvar_tolerance=None,     # matching tolerance as fraction of mean spacing (default 0.05)
+    xvar_tolerance=0.05,     # matching tolerance as fraction of mean spacing
 )
 ```
 
