@@ -1,6 +1,6 @@
 # The experiment class
 
-An ARTIQ experiment is a python file that defines a single class -- this class what I will refer to as "the experiment". Our experiment files are located in `k-exp/exp/experiments`.
+An ARTIQ experiment is a python file that defines a single class -- this class what I will refer to as "the experiment". Our experiment files are located in `kexp/experiments`.
 
 The experiment always must inherit from `EnvExperiment`, which is provided by `artiq.experiments`. Import everything from `artiq.experiments` and define the class, naming it whatever you want.
 
@@ -27,7 +27,7 @@ When an ARTIQ experiment is run, it will execute four methods of `EnvExperiment`
 
 ## The Base class
 
-The `Base` class, via its own methods and those it inherits from the other classes in `kexp.experiments.base`, defines a set methods, devices, and parameters that should be used in an experiment. To gain access to the standardized variables and methods of the `Base` class, you should always run the `__init__` of the `Base` class in `prepare()`.
+The `Base` class, via its own methods and those it inherits from the other classes in `kexp.base` (plus `Expt` from `waxx`), defines a set of methods, devices, and parameters that should be used in an experiment. To gain access to the standardized variables and methods of the `Base` class, you should always run the `__init__` of the `Base` class in `prepare()`.
 
 ```python
 from artiq.experiment import *
@@ -62,7 +62,7 @@ device_db["ttl4"] = {
 ## Getting device drivers
 Whenever we want to control a device on a given card, we need the experiment to look up the class associated with that device so that we can use its built-in methods for controlling the device. This is accomplished by the `get_device()` method of our experiment class (provided by `EnvExperiment`). It takes in the key for a given device, looks it up in the artiq installation, and returns an instance of the device's associated class.
 
-Obtaining device drivers must be done during the `build()` phase of an experiment.
+ARTIQ traditionally expects device drivers to be obtained in `build()`, but since we don't use `build()`, in our codebase device setup happens in `prepare()` — it's all handled for you inside `Base.__init__` (which you call from `prepare()`).
 
 **Note:** For most devices you will commonly use, the device drivers will likely have already been gotten and assigned to a standardized variable name by the `Base` class. This section is mostly for foundational knowledge.
 
