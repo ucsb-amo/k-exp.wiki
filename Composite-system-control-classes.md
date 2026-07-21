@@ -84,6 +84,8 @@ dv = -0.1  # "default value" — negative values are invalid for most physical q
 di = 0     # "default integer"
 ```
 
+> The exact sentinel is chosen per file — you'll see `dv = -0.1`, `dv = -1.0`, even `dv = -102.` in different control classes (`painted_lightsheet.py` uses the last one). It doesn't matter what the number is, only that it's a value no real parameter would ever take. Don't assume a single global `dv`.
+
 Then in the `set()` method:
 
 ```python
