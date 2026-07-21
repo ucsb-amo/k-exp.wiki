@@ -5,6 +5,8 @@ You will need the NCD config tool, as well as some supporting files. [Download t
 ## Controlling the Relays
 Navigate to the webpage for the ethernet relay. Choose "Web-i" at left. Now you have buttons to control the relays.
 
+You can also drive the relays from Python. `kexp.control.ethernet_relay.EthernetRelay` (a potassium-specific subclass of the generic `waxx.control.ethernet_relay` class) exposes named methods like `source_on`/`source_off`, `read_source_status`, `restart_artiq`, `toggle_artiq_main_power`, and `artiq_satellites_on`/`off` — handy for scripting things like a remote ARTIQ restart.
+
 ## Connecting to a new relay board
 Move the jumper near the ethernet port to the "setup"/"config" position. Connect the board to an ethernet port on your computer. Go to adapter options (Win + R, run ncpa.cpl), right click the adapter it is connected to, and choose "Properties". Find "Internet Protocol Version 4 (TCP/IPv4)", select it, and click the Properties button.
 
