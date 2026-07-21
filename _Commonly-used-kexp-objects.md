@@ -1,4 +1,4 @@
-For various reasons (avoiding errors during code duplication, standardizing analysis code, oddities of how the ARTIQ compiler works), initializing the `Base` class ([here](https://github.com/ucsb-amo/k-exp/wiki/The-Base-class)) creates a bunch of attributes of the experiment with predefined names. They are:
+For various reasons (avoiding errors during code duplication, standardizing analysis code, oddities of how the ARTIQ compiler works), initializing the `Base` class creates a bunch of attributes of the experiment with predefined names. They are:
 
 ## From `Base` (and its parents)
 * `params`: an `ExptParams` object (`kexp.config.expt_params` - [source](https://github.com/ucsb-amo/k-exp/blob/main/kexp/config/expt_params.py)).
@@ -18,4 +18,5 @@ For various reasons (avoiding errors during code duplication, standardizing anal
 * `outer_coil`: controls the outer coil.
 * `rf`: controls (for now) just the Urukul that gets frequency doubled to feed our big RF amp to the antenna.
     * This will get more complicated if we add more antennas, etc.
+* `raman`, `raman_nf`: `RamanBeamPair` objects grouping the Raman beam AOMs (with the fast-frequency-update machinery).
 
