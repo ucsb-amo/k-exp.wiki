@@ -18,7 +18,7 @@ A typical arrangement is to have an AOM driven by an RF amplifier whose RF sourc
 * Add a new assignment statement -- pick a name for your dds channel (for example, `my_dds`) and assign it as follows. In this example, the DDS channel is on urukul 1, channel 3:
     ```python
     self.my_dds = self.dds_assign(1,3,
-                                default_frequency = 80.e6,
+                                default_freq = 80.e6,
                                 default_amp = 0.3,
                                 ao_order = -1)
     ```
@@ -47,7 +47,7 @@ We also name our DAC channels in a `dac_frame`, similarly to how we do DDS chann
 ```python
 self._dac_frame: dac_frame
 self.my_dds = self.dds_assign(1,3,
-                                default_frequency = 80.e6,
+                                default_freq = 80.e6,
                                 default_amp = 0.3,
                                 ao_order = -1,
                                 dac_ch_vpd = self._dac_frame.test_dac.ch)
@@ -72,7 +72,7 @@ An object of the `ttl_frame` class is available in the experiment, created as `s
 
 ### Basler USB3 cameras
 
-The camera is controlled via an object of the `waxx.control.cameras.basler.BaslerUSB` class. It accepts the serial number of the 
+The camera is controlled via an object of the `waxx.control.cameras.basler_usb.BaslerUSB` class. It accepts the camera's serial number as an identifier, so multiple Baslers can be attached to one PC and addressed individually.
 
 ### Andor 897 EMCCD
 
