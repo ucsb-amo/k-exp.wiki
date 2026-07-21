@@ -1,7 +1,7 @@
-The artiq class for controlling DDS channels leaves a lot to be desired. There are two classes provided in `kexp` which help with dealing with DDS channels.
+The artiq class for controlling DDS channels leaves a lot to be desired. Two classes help with dealing with DDS channels: the `DDS` wrapper (in `waxx`) and the `dds_frame` container (in `kexp`).
 
 # `DDS` class
-This is provided in `kexp.contol.artiq.DDS` ([source](https://github.com/ucsb-amo/k-exp/blob/main/kexp/control/artiq/DDS.py)). It has attributes for storing information about the DDS channel:
+This is provided in `waxx.control.artiq.DDS` ([source](https://github.com/ucsb-amo/wax/blob/main/waxx-src/waxx/control/artiq/DDS.py)). It has attributes for storing information about the DDS channel:
 * `urukul_idx`
 * `ch`
 * `frequency`
@@ -31,4 +31,4 @@ An object of this class is instantiated in `devices.__init__()` and stored as `s
 Since `Base` inherits from `devices`, and all our experiments inherit from `Base`, as long as you initialize `Base` in your experiment (`Base.__init__(self)`) you will have access to the AOMs by their names defined in `dds_frame`.
 
 # Adding a new DDS
-[See this page](https://github.com/ucsb-amo/k-exp/wiki/Adding-a-new-device).
+[See this page](https://github.com/ucsb-amo/k-exp/wiki/Adding-new-hardware).
