@@ -10,7 +10,7 @@ Waxx service-discovery system to work across the lab machines.
 ## Architecture overview
 
 All Waxx servers (precilaser, ALS laser, magnetometer, liveOD, monitor) run on the
-**server PC** (the ARTIQ host).  Each server broadcasts a UDP beacon every ~2 s on
+**server PC** (the ARTIQ host).  Each server broadcasts a UDP beacon every ~0.5 s on
 port 50099 advertising its `server_id` and the ephemeral TCP port it is listening on.
 Client machines (analysis PCs, GUI workstations) listen for these beacons and connect
 to whichever port was most recently advertised.
@@ -249,7 +249,7 @@ Get-NetFirewallRule | Where-Object { $_.DisplayName -match "Waxx" } |
 
 ### Test beacon reception (run on the client machine)
 
-Paste into a Python terminal; you should see one line per server every ~2 s:
+Paste into a Python terminal; you should see one line per server every ~0.5 s:
 
 ```python
 import socket, time, json
@@ -295,5 +295,5 @@ No output means the server process is not running.
 | Beacon test shows nothing | UDP 50099 blocked on client | Add `WaxxDiscovery-IN` rule on client |
 | Beacons arrive but GUI times out (`WinError 10060`) | Python block rule on server, or server-side TCP rule missing | Steps 1–2 on server |
 | `WinError 10061` (connection refused, instant) | Server process not running | Start the server |
-| GUI shows "connected" but no data | Stale cached port after server restart | GUI auto-rediscovers within ~2 s; wait or restart GUI |
+| GUI shows "connected" but no data | Stale cached port after server restart | GUI auto-rediscovers within ~1 s; wait or restart GUI |
 | Wrong IP in beacon (campus IP instead of lab IP) | Multiple NICs; beacon went out wrong adapter | Check `_get_local_ip()` log on server; lab subnet probe takes priority |
