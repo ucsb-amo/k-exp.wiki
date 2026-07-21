@@ -42,7 +42,7 @@ needs to recreate the exact same environment.
     ```
 
     `uv sync` reads `pyproject.toml` and `uv.lock` and installs every
-    dependency — including the editable `k-exp`, `wax`, `k-amo`, etc. packages
+    dependency — including the editable `kexp`, `waxa`, `waxx`, `kamo`, etc. packages
     — at exactly the recorded versions.
 
 That's it.  Restart any open terminal windows so they pick up the fresh `kpy`
