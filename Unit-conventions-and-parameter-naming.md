@@ -73,14 +73,16 @@ f_tweezer_aod = 75.e6                # 75 MHz
 
 ### Detuning: `detune_`
 
-Detunings are in units of the **atomic transition linewidth**, typically relative to an atomic transition. Negative values indicate red-detuning (below resonance). For D1 and D2 transitions, a linewidth is about 6 MHz (in non-angular frequency).
+Detunings are in units of the **atomic transition linewidth Γ** (Gamma) — *not* Hz. Negative values are red-detuned (below resonance). For the K D1/D2 lines a linewidth is about 6 MHz (ordinary frequency, not angular), so `detune_ = -5.` means about −30 MHz.
 
 ```python
-detune_d2_c_mot = -15.       # -15 Gamma (red-detuned)
-detune_d2_r_mot = -5.        # -5 Gamma
-detune_gm = -50.             # -50 Gamma gray molasses detuning
-detune_imaging = 0.0         # On resonance
+detune_d2_c_mot = -15.       # -15 Γ (red-detuned)
+detune_d2_r_mot = -5.        # -5 Γ
+detune_gm = -50.             # -50 Γ gray-molasses detuning
+detune_imaging = 0.0         # on resonance
 ```
+
+> **Watch the name.** `detune_...` is in linewidths (Γ). But there are also parameters named `frequency_detuned_...` (e.g. `frequency_detuned_imaging`) — those are **absolute frequencies in Hz**, not linewidths. Same idea, different unit, confusingly similar names. If it starts with `frequency_`, it's Hz; if it starts with `detune_`, it's Γ.
 
 ### Voltage: `v_`
 
@@ -151,7 +153,7 @@ idx_tweezer = 1                # Which tweezer (0-indexed)
 |--------|----------|------|---------|
 | `t_` | Time | seconds (s) | `t_mot_load = 2.0` |
 | `frequency_`, `f_` | Frequency | hertz (Hz) | `frequency_imaging = 100.e6` |
-| `detune_` | Detuning | hertz (Hz) | `detune_d2_c_mot = -15.e6` |
+| `detune_` | Detuning | linewidths (Γ) | `detune_d2_c_mot = -15.` |
 | `v_` | Voltage | volts (V) | `v_pd_tweezer = 0.5` |
 | `i_` | Current | amperes (A) | `i_magtrap = 150.0` |
 | `amp_` | DDS Amplitude | dimensionless [0,1] | `amp_imaging = 0.1` |
@@ -200,12 +202,12 @@ self.xvar('t_tof', np.linspace(1. e-3, 20.e-3, 10))
 ### Example Output
 
 ```python
-# In your experiment:
-self.xvar('detune_imaging', np.linspace(-10.e6, 10.e6, 21))
+# In your experiment (frequency_detuned_* is an absolute frequency in Hz):
+self.xvar('frequency_detuned_imaging', np.linspace(-10.e6, 10.e6, 21))
 
 # Auto-generated plot: 
 #
-#  Atom Number vs detune_imaging (MHz)
+#  Atom Number vs frequency_detuned_imaging (MHz)
 #  │
 #  │    ●
 #  │   ● ●
