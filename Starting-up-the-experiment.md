@@ -1,8 +1,13 @@
 # Starting up the experiment
 
-This is the practical "I sat down at the machine, now what do I launch" runbook. It describes the pieces that need to be running and how they're started. Most of these are `.bat` files under `kexp/_bat/` (many also have Start Menu shortcuts and tray-launcher entries).
+This is the practical "I sat down at the machine, now what do I launch" runbook.
+It describes the pieces that need to be running and how they're started on
+**kong** (the main lab control PC, `192.168.1.76`).
 
-> There is also a lab Google Doc with machine-specific notes; this page documents the launch flow as it exists in the repo so it stays discoverable and current.
+> **Note:** We no longer use `artiq_master` / `artiq_dashboard`, and we no longer
+> use the tray launcher. Everything is launched from the **Server Dashboard** and
+> the **LiveOD Server**, both of which run on kong. All hardware-owning servers
+> and their GUIs are managed through the Server Dashboard.
 
 ## The environment variables everything depends on
 
@@ -15,56 +20,86 @@ The launch scripts assume a few machine-level environment variables are set (the
 | `%db%` | Path to the ARTIQ `device_db.py` (`kexp/util/db/device_db.py`). |
 | `%data%` | The data directory (BananaStand). Read by `waxa`'s `server_talk` to know where to save. See [Changing the data directory](https://github.com/ucsb-amo/k-exp/wiki/Changing-data-directory). |
 
-If a script errors immediately with something like "'artiq_master' is not recognized" or a path that looks wrong, a missing/incorrect env var is the usual cause.
+If a script errors immediately with a path that looks wrong, a missing/incorrect env var is the usual cause.
 
-## 1. ARTIQ master + dashboard
+## 1. Launch the Server Dashboard (on kong)
 
-This is the core control system — you need it to submit experiments at all.
+Open the **Server Dashboard** on kong — use the Start Menu shortcut, or run
+`server_dashboard.bat` from `kexp/_bat/`, or from a `kpy` terminal:
 
-Run **`start_artiq_dashboard.bat`** (`kexp/_bat/dashboard/`). It opens four windows:
+```cmd
+python -m kexp.util.dashboard.server_dashboard_app
+```
 
-- **`artiq_master`** — the ARTIQ scheduler. Launched as
-  `artiq_master --device-db %db% --repository %code%\k-exp\kexp --experiment-subdir experiments`,
-  so its experiment repository is `kexp/experiments/`.
-- **`artiq_dashboard`** — the GUI where you submit experiments, set arguments, and watch the schedule.
-- **moninj proxy** and **core-analyzer proxy** — support services for the dashboard's live device monitoring and the core analyzer.
+The Server Dashboard is the single point of control for all hardware-owning
+servers and their GUIs. When launched on kong it auto-starts every server that
+owns a piece of hardware, and embeds each server's GUI as a panel inside the
+dashboard window. The serial devices (lasers, interlock, magnetometer,
+picomotor, etc.) are all connected to kong for now, so the dashboard must run
+there.
 
-(If you only need one piece, `start_artiq_master_only.bat` and `start_artiq_dashboard_only.bat` exist too.)
+Servers auto-started on kong:
 
-## 2. liveOD (camera GUI)
-
-**Required for any experiment that saves data.** If `save_data=True` and no liveOD server is running, the experiment throws a `RuntimeError` at startup.
-
-- **Server:** `live_od.bat` — run this on the machine physically connected to the cameras. It launches `kexp/util/live_od/gui/main_window.py`.
-- **Remote viewer:** `live_od_viewer.bat` — a read-only display window you can open on any lab machine to watch the live OD.
-
-See [LiveOD — Camera acquisition and previewer](https://github.com/ucsb-amo/k-exp/wiki/LiveOD---Camera-acquisition-and-previewer) for details.
-
-## 3. Discovery servers (device servers + GUIs)
-
-A bunch of hardware is exposed through small server processes that announce themselves on the lab network (a UDP beacon every ~0.5 s — see [Network and Firewall Setup](https://github.com/ucsb-amo/k-exp/wiki/Network-and-Firewall-Setup)). Experiments and GUIs find them automatically; you don't type IP addresses. Each has its own `.bat` in `kexp/_bat/`. The common ones:
-
-| Server `.bat` | Controls |
+| Server | What it controls |
 |---|---|
-| `precilaser_server.bat` | Precilaser (amplifier/seed) |
-| `als_server.bat` | ALS laser |
-| `magnetometer_server.bat` | Magnetometer |
-| `basler_server.bat` | Basler camera server |
-| `bristol_wavemeter_server.bat` | Bristol wavemeter |
-| `dc205_server.bat`, `keysight_...`, `sr560_server.bat` | Various bench instruments |
-| `monitor_server_gui.bat` | The Monitor (real-time device control between shots) |
+| **ALS Laser** | ALS laser (serial) |
+| **Precilaser** | Precilaser (serial) |
+| **Interlock** | Interlock (serial) |
+| **HMR Magnetometer** | Magnetometer (serial) |
+| **PDXC Picomotor** | Picomotor controller (serial) |
+| **Bristol Wavemeter** | Bristol wavemeter |
+| **Basler Cameras** | Basler cameras |
+| **Keysight Supplies** | Keysight power supplies |
+| **Monitor** | Device-state monitor (real-time device control between shots; headless, state shown in the Device Control panel) |
 
-There are matching `*_gui.bat` viewers (e.g. `precilaser_gui.bat`, `magnetometer_gui.bat`, `device_control_gui.bat`, `interlock_gui.bat`).
+The servers announce themselves on the lab network (a UDP beacon every ~0.5 s —
+see [Network and Firewall Setup](https://github.com/ucsb-amo/k-exp/wiki/Network-and-Firewall-Setup)),
+so experiments and GUIs on other machines find them automatically — you don't
+type IP addresses.
 
-## The easy way: the tray launcher
+The dashboard also embeds a few client-only panels for one-stop control:
+**Remote Control**, **Ethernet Relay**, and **Device Control**.
 
-Rather than starting each of the above by hand, most machines use a **tray launcher** that manages all these processes. The relevant scripts (with Start Menu shortcuts):
+> All GUIs are now managed through the Server Dashboard — there is no separate
+> tray launcher, and you no longer start each GUI from its own `.bat` or
+> shortcut. Use the per-panel Start / Stop / Restart buttons in the dashboard if
+> you need to recycle an individual server (e.g. to free a COM port).
 
-- **`_start_all_tray_launcher_scripts.bat`** — starts every registered service at once (it iterates over the `.bat` files in `%USERPROFILE%\.tray_launcher\scripts`).
-- **`_restart_all_tray_launcher_scripts.bat`** — restart them all.
-- **`_terminate_tray_launcher_scripts.bat`** — stop them all.
+## 2. Launch the LiveOD Server (on kong)
 
-A normal cold start is roughly: **start the ARTIQ master+dashboard → start liveOD (on the camera machine) → start-all on the tray launcher for the device servers.** Then submit an experiment from the dashboard.
+**Required for any experiment that saves data.** If `save_data=True` and no
+LiveOD server is running, the experiment throws a `RuntimeError` at startup.
+
+Open the **LiveOD** server on kong — use the Start Menu shortcut, or run
+`live_od.bat` from `kexp/_bat/`, or from a `kpy` terminal:
+
+```cmd
+python -m kexp.util.live_od.gui.main_window
+```
+
+The LiveOD Server manages the cameras, communicates with running experiments
+over the lab network, and saves the image data to the data drive.
+
+The output window should say **"Mother is watching..."** once the server is up
+and ready for the next run.
+
+Anyone on the lab network can open a read-only **remote viewer** to watch the
+live OD without running the server themselves — use the **Viewer (LiveOD)**
+shortcut, `live_od_viewer.bat`, or:
+
+```cmd
+python -m kexp.util.live_od.gui.remote_viewer_window
+```
+
+See [LiveOD — Camera acquisition and previewer](https://github.com/ucsb-amo/k-exp/wiki/LiveOD---Camera-acquisition-and-previewer)
+for details.
+
+## 3. Run experiments
+
+With the Server Dashboard and LiveOD Server up on kong, experiments can be
+submitted from **any** computer on the lab network — they discover the LiveOD
+Server and the device servers automatically over the network. See
+[Quick-Start — anatomy of an experiment](https://github.com/ucsb-amo/k-exp/wiki/Quick-Start---anatomy-of-an-experiment).
 
 ## Handy extras
 
