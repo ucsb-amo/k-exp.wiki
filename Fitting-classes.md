@@ -162,9 +162,11 @@ class MyFit(Fit):
 
 Let's create a fit for an exponential decay:  $y = A e^{-x/\tau} + C$
 
+> **Note:** this is just a teaching example of the *pattern* — an exponential-decay fit already ships as `ExponentialDecayFit` in `waxa/fitting/exponentials.py` (note the plural filename), with attributes `coefficient`, `time_constant`, and `y_offset`. Before writing a new fit, check whether one already exists. When you do add a genuinely new fit, follow the steps below with your own model.
+
 ### Step 1: Create the File
 
-Create `waxa-src/waxa/fitting/exponential. py`:
+Create your fit's file, e.g. `waxa-src/waxa/fitting/my_fit.py`:
 
 ```python
 import numpy as np
@@ -286,8 +288,10 @@ from .fringes import SineEnvelope
 from .sine import Sine
 from .linear import LinearFit
 from .parabolic import *
-from .exponential import ExponentialDecayFit  # Add this line
+from .my_fit import MyFit  # Add a line like this for your new fit
 ```
+
+(The real `__init__.py` looks like the above, minus your new line. Note it imports from `parabolic`, and does not currently export the exponentials module — so if you add a fit you want available as `from waxa.fitting import ...`, you do need to add its import here.)
 
 ### Complete Example
 
