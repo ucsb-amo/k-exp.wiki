@@ -43,15 +43,19 @@ The `key` argument is the name of the parameter in `ExptParams` that you want to
 You **must** call `self.finish_prepare()` at the end of your `prepare()` method. This method (defined in `Base`) performs critical setup:
 
 ```python
-def finish_prepare(self, shuffle=True):
+def finish_prepare(self, N_repeats=[], shuffle=True):
     """
     Finalizes experiment preparation. Must be called at end of prepare().
     
     Args:
-        shuffle (bool): If True, randomizes the scan order to reduce 
-                        systematic effects from drifts. Default is True.
+        N_repeats (int): How many shots to take at each xvar value. If left
+                         empty, falls back to self.p.N_repeats.
+        shuffle (bool):  If True, randomizes the scan order to reduce 
+                         systematic effects from drifts. Default is True.
     """
 ```
+
+> You can pass repeats two ways: `self.finish_prepare(N_repeats=5)`, or set `self.p.N_repeats = 5` earlier and call `self.finish_prepare()`. Either works — the argument wins if you give both.
 
 **What `finish_prepare()` does:**
 
@@ -67,7 +71,7 @@ def finish_prepare(self, shuffle=True):
 
 4. **Computes `N_img`** — Calculates the total number of images based on xvar lengths and imaging type. 
 
-5. **Creates the data file** — Initializes the HDF5 file with parameter values and empty image arrays.
+5. **Registers the run with liveOD** — Sends the parameter set to the liveOD server, which assigns the run ID and creates the HDF5 file. (If `save_data=True` and no liveOD server is running, this raises a `RuntimeError` — start the liveOD GUI first.)
 
 6. **Generates assignment kernels** — Pre-compiles kernels for transferring each parameter type to the compiled code.
 
@@ -453,10 +457,10 @@ def generate_assignment_kernels(self):
     """Generate pre-compiled kernels for assigning host values to kernel space."""
     
     # Lists to hold compiled functions, grouped by type
-    self._float_assignment_kernels = []
-    self._int32_assignment_kernels = []
-    self._int64_assignment_kernels = []
-    self._array_assignment_kernels = []
+    self._xvar_writer_floats = []
+    self._xvar_writer_int32s = []
+    self._xvar_writer_int64s = []
+    self._xvar_writer_arrays = []
     
     # Loop over all parameter keys in ExptParams
     for key in vars(self.params).keys():
@@ -497,7 +501,7 @@ def _generate_float_assignment(self, key):
     )
     
     # Add to the list of float assignment kernels
-    self._float_assignment_kernels.append(compiled_kernel)
+    self._xvar_writer_floats.append(compiled_kernel)
 ```
 
 For example, if `key = "t_tof"`, this generates a compiled function equivalent to: 
@@ -513,10 +517,10 @@ def assign_t_tof(self, value):
 Functions are grouped into separate lists by variable type because ARTIQ needs to know the return type of RPCs at compile time.   Each list contains only kernels that accept values of that specific type:
 
 ```python
-self._float_assignment_kernels   # All float parameter assignments
-self._int32_assignment_kernels   # All int32 parameter assignments
-self._int64_assignment_kernels   # All int64 parameter assignments
-self._array_assignment_kernels   # All array parameter assignments
+self._xvar_writer_floats   # All float parameter assignments
+self._xvar_writer_int32s   # All int32 parameter assignments
+self._xvar_writer_int64s   # All int64 parameter assignments
+self._xvar_writer_arrays   # All array parameter assignments
 ```
 
 #### Step 4: Execute in `write_host_params_to_kernel()`
@@ -529,26 +533,26 @@ def write_host_params_to_kernel(self):
     """Transfer all host-side parameter values to kernel space."""
     
     # Loop over float assignments
-    for i in range(len(self._float_assignment_kernels)):
+    for i in range(len(self._xvar_writer_floats)):
         # Get the current host-side value via RPC
-        value = self._get_float_param(i)  # RPC returns float
+        value = self.fetch_float(i)  # RPC returns float
         # Execute the pre-compiled assignment kernel
-        self._float_assignment_kernels[i](self, value)
+        self._xvar_writer_floats[i](self, value)
     
     # Loop over int32 assignments
-    for i in range(len(self._int32_assignment_kernels)):
-        value = self._get_int32_param(i)  # RPC returns int32
-        self._int32_assignment_kernels[i](self, value)
+    for i in range(len(self._xvar_writer_int32s)):
+        value = self.fetch_int32(i)  # RPC returns int32
+        self._xvar_writer_int32s[i](self, value)
     
     # Loop over int64 assignments
-    for i in range(len(self._int64_assignment_kernels)):
-        value = self._get_int64_param(i)  # RPC returns int64
-        self._int64_assignment_kernels[i](self, value)
+    for i in range(len(self._xvar_writer_int64s)):
+        value = self.fetch_int64(i)  # RPC returns int64
+        self._xvar_writer_int64s[i](self, value)
     
     # Loop over array assignments
-    for i in range(len(self._array_assignment_kernels)):
-        value = self._get_array_param(i)  # RPC returns array
-        self._array_assignment_kernels[i](self, value)
+    for i in range(len(self._xvar_writer_arrays)):
+        value = self.fetch_array(i)  # RPC returns array
+        self._xvar_writer_arrays[i](self, value)
 ```
 
 The RPC methods (`_get_float_param`, etc.) run on the host and return the current value of each parameter.   The compiled kernel then assigns that value to the kernel-side copy of the parameter. 
@@ -597,7 +601,7 @@ def end(self, expt_filepath):
     # ═══════════════════════════════════════════════════════════════════
     # Restore xvar parameters to their list form for analysis
     # ═══════════════════════════════════════════════════════════════════
-    self.cleanup_scanned_variables()
+    self.cleanup_scanned()
     
     # Write data to file
     if self.run_info.save_data: 
@@ -608,7 +612,7 @@ def end(self, expt_filepath):
 ```
 
 ```python
-def cleanup_scanned_variables(self):
+def cleanup_scanned(self):
     """Replace scalar xvar values with original scanned lists."""
     for xvar in self.scan_xvars:
         # Replace the single value with the full array
