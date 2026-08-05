@@ -144,27 +144,41 @@ def prepare(self):
 
 ## Shapes and automatic squeezing
 
-If any per-shot axis has size `1`, the container squeezes it out so indexing stays clean.
+*Trailing* per-shot axes of size `1` are dropped so indexing stays clean. A
+container holding one value per shot is stored as `(*xvardims)`, not
+`(*xvardims, 1)`.
 
-| You declared | Scan `xvardims` | Stored shape | After squeeze |
+| You declared | Scan `xvardims` | Before squeeze | Stored shape |
 |---|---|---|---|
 | `add_data_container(1)` | `[4, 3]` | `(4, 3, 1)` → `array[i, j, 0]` | `(4, 3)` → `array[i, j]` |
 | `add_data_container((10, 1))` | `[5]` | `(5, 10, 1)` | `(5, 10)` |
-| `add_data_container((5, 5))` | `[4, 3]` | `(4, 3, 5, 5)` | `(4, 3, 5, 5)` (nothing to squeeze) |
+| `add_data_container((1, 10))` | `[5]` | `(5, 1, 10)` | `(5, 1, 10)` (leading size-1 axis kept) |
+| `add_data_container((5, 5))` | `[4, 3]` | `(4, 3, 5, 5)` | `(4, 3, 5, 5)` (nothing to drop) |
+
+The xvar axes are never touched, even when an xvar has a single value: a scan
+with `xvardims = [1]` still stores `(1,)`, not a scalar.
 
 The squeeze happens in `DataContainer.squeeze_axes()` (in `waxx/config/data_vault.py`):
 
 ```python
 def squeeze_axes(self, xvardims):
-    """If the per-shot data has any size-1 axes, squeeze them out to avoid
-    unnecessary indexing."""
-    n_axes_to_squeeze = self._run_data.ndim - len(xvardims)
-    sh_axes_to_squeeze = np.asarray(self._run_data.shape[-n_axes_to_squeeze:])
-    squeeze_mask = sh_axes_to_squeeze == 1
-    ax_idx_to_squeeze = -(np.arange(0, n_axes_to_squeeze, dtype=int) + 1)[squeeze_mask]
-    self._run_data = self._run_data.squeeze(axis=tuple(ax_idx_to_squeeze))
-    self._per_shot_data_shape = self._run_data.shape[len(xvardims):]
+    """Drops trailing per-shot axes of size 1 to avoid unnecessary indexing."""
+    n_xvar_axes = len(xvardims)          # leading axes are the xvars; never dropped
+    shape = list(self._run_data.shape)
+    while len(shape) > n_xvar_axes and shape[-1] == 1:
+        shape.pop()
+    self._run_data = self._run_data.reshape(shape)
+    self._cell_shape = tuple(shape[n_xvar_axes:])
 ```
+
+`shot_data` keeps the shape you declared — only the stored `_run_data` is
+squeezed, and `_put_shot_data_to_run_data` reshapes each shot into the smaller
+cell on the way in. So `self.data.apd.shot_data[0] = v` still works for a
+container declared with `add_data_container(1)`.
+
+Runs saved before this was enabled have the un-squeezed shape on disk;
+`atomdata` drops the trailing size-1 axes at load time, so `ad.data.<key>` is
+`(*xvardims)` for old and new files alike.
 
 ## Getting the data back in analysis
 
