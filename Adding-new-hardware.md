@@ -126,6 +126,11 @@ The ultimate goal is to make sure that the network adapter for your device is se
     * Default gateway: `192.168.1.0`
 * The bottom selection will have changed automatically to "Use the following DNS server addresses". Leave all entries here blank.
 * Click "OK". You can now close the Properties dialog.
+* Add the MAC address / physical address for the network adapter to the Tweezer LAN spreadsheet spreadsheet entry for this device.
+    * Open a Terminal.
+    * Run `ipconfig /all`
+    * Find your network adapter in the list -- it should have the IPV4 address that you just chose above.
+    * Identify the physical address, and copy it into the Tweezer LAN spreadsheet.
 
 </details>
 
