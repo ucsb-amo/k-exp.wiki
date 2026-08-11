@@ -42,3 +42,6 @@
 *   [Fitting classes](Fitting-classes)
 *   [slice_atomdata — slicing along xvar axes](slice_atomdata---Slicing-along-Xvar-Axes)
 *   [Changing the data directory](Changing-data-directory)
+
+# Misc
+*   [Miscellaneous Notes Archaeology](https://github.com/ucsb-amo/k-exp/wiki/Miscellaneous-Archaeology)
