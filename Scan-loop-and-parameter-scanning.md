@@ -50,8 +50,12 @@ def finish_prepare(self, N_repeats=[], shuffle=True):
     Args:
         N_repeats (int): How many shots to take at each xvar value. If left
                          empty, falls back to self.p.N_repeats.
-        shuffle (bool):  If True, randomizes the scan order to reduce 
-                         systematic effects from drifts. Default is True.
+        shuffle:         True (default) -- random scan order over the full
+                         grid of xvar combinations, in N_repeats blocks.
+                         False -- sequential nested loops.
+                         'axis' -- the legacy scheme: each xvar's value list
+                         is shuffled independently, then scanned as nested
+                         loops.
     """
 ```
 
@@ -67,7 +71,7 @@ def finish_prepare(self, N_repeats=[], shuffle=True):
    self.finish_prepare()
    ```
 
-3. **Shuffles xvars** (if `shuffle=True`) — Randomizes the scan order to reduce systematic effects from slow drifts.  The original order is preserved for unshuffling during analysis.
+3. **Builds the scan order** — With `shuffle=True` (the default) every combination of xvar values is visited in a random order; the xvar value lists themselves stay sorted, and the order the cells were visited in is recorded as `shot_order` (see *Scan order* below). With `shuffle=False` the combinations are visited as nested loops in registration order.
 
 4. **Computes `N_img`** — Calculates the total number of images based on xvar lengths and imaging type. 
 
@@ -75,19 +79,21 @@ def finish_prepare(self, N_repeats=[], shuffle=True):
 
 6. **Generates assignment kernels** — Pre-compiles kernels for transferring each parameter type to the compiled code.
 
-### Shuffle Control
-
-By default, xvar values are shuffled to randomize the scan order: 
+### Scan order (`shuffle=`)
 
 ```python
-# Default: shuffled scan order
-self.finish_prepare()  # shuffle=True by default
-
-# Disable shuffling for sequential scans
-self.finish_prepare(shuffle=False)
+self.finish_prepare()                 # default: random order over the full grid
+self.finish_prepare(shuffle=False)    # sequential nested loops
+self.finish_prepare(shuffle='axis')   # legacy per-axis shuffle
 ```
 
-Shuffling helps mitigate systematic errors from slow drifts (e.g., atom number drift, laser power drift) by distributing measurements across the full parameter range throughout the experiment.
+**`shuffle=True` (default).** The scan visits every combination of xvar values (every cell of the grid) in a random order. If `N_repeats > 1` the run is split into `N_repeats` blocks, each block a complete random pass over the grid, so an aborted run still leaves complete blocks. This decorrelates slow drifts (atom number, laser power) from *every* xvar and from their interactions. The xvar value lists are kept sorted; the data lands in the file in sorted grid order, and the order the cells were actually taken in is saved as `run_info/shot_order` (see `atomdata.reshuffle()` in the analysis docs).
+
+Every xvar changes value on every shot in this mode. Experiments whose outer axis is a slow or thermally loaded parameter (large coil currents, SLM masks) may prefer `shuffle=False` or `shuffle='axis'`, where the outer axis changes only once per inner sweep.
+
+**`shuffle=False`.** Nested loops in registration order (first xvar = outer loop). Use this for hand-ordered value lists whose order carries meaning (for example an alternating `[1,0]*N` reference pattern), and for adaptive/feedback experiments.
+
+**`shuffle='axis'`.** The legacy scheme: each xvar's value list is shuffled independently, then scanned as nested loops. Note that two xvars of equal length receive the *same* permutation in this scheme.
 
 ### Setting Repeats
 
@@ -326,7 +332,7 @@ Visually:
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
-This is important for understanding your data structure during analysis.
+This is the visiting order for `shuffle=False`. With the default `shuffle=True` the same six cells are visited in a random order, but the saved data has exactly the same `(3, 2)` grid shape in both cases: the data structure during analysis does not depend on the scan order, only the acquisition-time sequence does.
 
 ---
 
@@ -639,12 +645,12 @@ This means `atomdata.params.t_tof` during analysis gives you the array of scanne
 |---------|---------|
 | **`self.xvar(key, values)`** | Define a parameter to scan in `prepare()` |
 | **`self.finish_prepare()`** | Required at end of `prepare()`, sets up scanning infrastructure |
-| **`shuffle=True/False`** | Control whether scan order is randomized |
+| **`shuffle=True/False/'axis'`** | Random order over the full grid (default), sequential nested loops, or legacy per-axis shuffle |
 | **`self.p.N_repeats`** | Number of repeated measurements per xvar combination |
 | **xvar list separation** | Keep scannable values in a list, plug in one at a time to maintain type safety |
 | **Host/kernel split** | Complex calculations on host, then transfer values to kernel |
 | **Assignment kernels** | Pre-compiled methods to transfer each parameter type to kernel space |
-| **Nested loop order** | First xvar = outer loop, last xvar = inner loop |
+| **Nested loop order** | With `shuffle=False`: first xvar = outer loop, last xvar = inner loop. The saved grid has this axis order in every mode |
 | **`init_kernel()`** | Must be called at start of `run()` for hardware setup |
 | **`init_scan_kernel()`** | Called before each shot (abort detection, etc.) |
 | **`scan_kernel()`** | Your experiment code, called once per xvar combination |

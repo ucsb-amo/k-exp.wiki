@@ -79,11 +79,41 @@ The most commonly used keyword arguments (see [source](https://github.com/ucsb-a
 
 ```python
 Base.__init__(self,
-    setup_camera=True,                 # connect to the camera and wait for images
+    setup_camera=True,                 # acquire with the chosen detector (see below)
     save_data=True,                    # preallocate + save the data file (needs liveOD server)
     imaging_type=img_types.ABSORPTION, # exposure/beam defaults + images-per-shot
-    camera_select=cameras.xy_basler,   # which camera (also sets the trigger TTL)
-    suppress_live_od=False,            # skip camera + saving entirely (forces both off)
+    camera_select=cameras.xy_basler,   # which detector (also sets the trigger TTL)
+    override_apd_stage=None,           # force the PDXC pickoff: True in, False out
+    suppress_live_od=False,            # no liveOD: no camera frames, no saving
     save_on_underflow=False)           # keep data even if an RTIO underflow occurs
 ```
+
+### Choosing a detector: `camera_select` and `setup_camera`
+
+`camera_select` picks the detector and `setup_camera` says whether to acquire with it. The APD
+pickoff stage follows from the two:
+
+| `camera_select` | `setup_camera` | acquisition | pickoff stage |
+|---|---|---|---|
+| a real camera | `True` | liveOD grabs frames | out (camera clear) |
+| `cameras.apd` | `True` | your kernel reads the APD; no liveOD frames | in |
+| either | `False` | nothing | left where it is |
+
+`cameras.apd` is the APD sharing the Andor's optical port — an `APDParams(AndorParams)`, taking the
+same parameters as the Andor with its own values in `kexp.config.camera_id`. It carries
+`optical_path_key = "andor"`, which is what routes it to the Andor's imaging shutter and SLM phase
+mask. Internally `self.setup_camera` still means "liveOD grabs frames", so it is `False` for an APD
+run even though you passed `setup_camera=True`.
+
+`imaging_type` is independent of all this: absorption vs dispersive is a property of the
+measurement, not the detector, so it defaults to `ABSORPTION` for every camera — the APD
+included — and you pass `img_types.DISPERSIVE` when you want it.
+
+`suppress_live_od=True` turns off liveOD — camera frames and saving — but not the APD, which never
+goes through liveOD.
+
+**`override_apd_stage`** forces the stage for the one case `camera_select` cannot express: an
+experiment that takes camera frames *and* reads the APD in the same run (e.g.
+`Image.abs_image_and_apd()`). Those experiments pass `override_apd_stage=True`; leave it at `None`
+otherwise.
 

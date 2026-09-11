@@ -1,6 +1,6 @@
 # DataVault and DataContainers
 
-The **DataVault** is the general pipeline for logging arbitrary per-shot data (not just images) to the experiment's HDF5 file. You access it as `self.data` in an experiment. Anything you register with it gets allocated, filled in shot-by-shot, unshuffled at the end, and saved automatically.
+The **DataVault** is the general pipeline for logging arbitrary per-shot data (not just images) to the experiment's HDF5 file. You access it as `self.data` in an experiment. Anything you register with it gets allocated, filled in shot-by-shot at its grid position, and saved automatically.
 
 Historically only a fixed set of things (camera images, timestamps, params) were saved. DataVault generalizes that: you declare a **DataContainer** for whatever you want to record — a sampler voltage, an APD count, a scope trace — and it rides along with the rest of the data.
 
@@ -206,7 +206,7 @@ with h5py.File('data_file.hdf5', 'r') as f:
 ## What DataVault handles for you
 
 - **Scan tracking** — writes each shot into the right index based on the xvar counters.
-- **Unshuffling** — if you ran with `shuffle=True`, it saves the shuffle indices and puts everything back in scan order at the end (per-shot dimensions preserved).
+- **Scan order** — each shot's data is written directly into its cell of the `(n0, ..., nN, ...)` grid, so the saved array is in sorted grid order whatever order the shots were taken in. With the default random order the acquisition sequence is recorded separately as `run_info/shot_order`. Only the legacy `shuffle='axis'` scheme shuffles the value lists themselves and unshuffles the arrays at the end.
 - **External data** — with `external_data_bool=True`, the placeholder zeros are replaced by the externally-written HDF5 contents before unshuffling (this is how camera images survive).
 - **Repeat averaging** — supports averaging (and reverting) repeats at each scan point, like scope traces.
 
