@@ -49,7 +49,7 @@ class Base(Expt, Devices, Cooling, Image, Cameras, Control, Clients):
 | Fitting classes | `waxa/fitting/` | `from waxa.fitting import GaussianFit, …` |
 | OD computation, cloud fits | `waxa/image_processing/` | — |
 | The data browser | `waxa/browser/` | — |
-| liveOD (camera GUI + previewer) | `kexp/util/live_od/` | — |
+| liveOD (camera GUI + previewer) | `waxx/util/live_od/` (kexp keeps the launchers, its config `kexp/config/live_od.py`, and `kexp.util.live_od.*` as aliases) | `from waxx.util.live_od.live_od_client import LiveODClient` |
 
 > **One trap to remember:** the DataVault classes are in **`waxx.config.data_vault`**, *not* `waxa.data.data_vault`. It's an easy wrong guess because most other data stuff is in `waxa`.
 
