@@ -1,3 +1,65 @@
+# Syncing the venv
+
+The everyday case: your venv is out of date (someone changed `pyproject.toml` /
+`uv.lock`, or something seems missing). Two lines:
+
+```cmd
+cd %code%
+uv sync
+```
+
+Done. `uv sync` installs every package in `uv.lock` at the exact recorded
+version, including the editable `kexp`, `waxa`, `waxx`, `kamo`, etc.
+
+> **Since 2026-09-23 this is safe to run bare.** The analysis/tooling extras
+> (pytest, tensorflow, M-LOOP, scikit-learn, PySide6, qualang-tools, xarray, …)
+> are declared in a `[dependency-groups]` `dev` group in the root
+> `pyproject.toml`, so `uv sync` installs them instead of uninstalling them.
+
+## Adding a package (so it survives)
+
+1. Open `%code%\pyproject.toml`.
+2. Add the package to the `dev` list under `[dependency-groups]`, pinned:
+   ```toml
+   [dependency-groups]
+   dev = [
+       ...
+       "mynewpackage==1.2.3",
+   ]
+   ```
+3. ```cmd
+   cd %code%
+   uv sync
+   ```
+
+> **Don't use `uv pip install` for anything you want to keep.** It works until
+> the next `uv sync`, which removes every package not declared in the lock.
+> It's fine for throwaway experiments only.
+
+## Saving a snapshot to Google Drive
+
+After changing dependencies (and confirming things work), update the shared
+snapshot so other machines can sync to it:
+
+```cmd
+cd %code%
+uv lock
+uv pip freeze > requirements.txt
+```
+
+Then copy these three files from `%code%` to the drive (back up the old ones
+first):
+
+```
+uv.lock
+pyproject.toml
+requirements.txt
+        ↓
+G:\Shared drives\Tweezers\Environments and Profiles\kpy\
+```
+
+---
+
 # So you borked the virtual environment
 
 You can get it back.
@@ -41,10 +103,6 @@ needs to recreate the exact same environment.
     uv sync
     ```
 
-    `uv sync` reads `pyproject.toml` and `uv.lock` and installs every
-    dependency — including the editable `kexp`, `waxa`, `waxx`, `kamo`, etc. packages
-    — at exactly the recorded versions.
-
 That's it.  Restart any open terminal windows so they pick up the fresh `kpy`
 environment, and you're back.
 
@@ -55,22 +113,4 @@ cd %code%
 robocopy "G:\Shared drives\Tweezers\Environments and Profiles\kpy" %code%
 uv venv --python 3.13 --prompt kpy
 uv sync
-```
-
----
-
-# Saving a new environment snapshot
-
-Make sure the `kpy` environment is active.  Run the following to export the
-current locked state:
-
-```cmd
-cd %code%
-uv lock
-```
-
-Then make a backup of the existing files on the drive, then overwrite them with your `uv.lock` (and `pyproject.toml` if it changed). The path on the drive is below:
-
-```
-G:\Shared drives\Tweezers\Environments and Profiles\kpy\
 ```
