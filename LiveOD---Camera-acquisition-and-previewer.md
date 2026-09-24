@@ -173,6 +173,95 @@ liveOD supports both camera types we use:
 
 The camera used for each run is set by `camera_select` in the experiment's `Base.__init__`.
 
+### Borrowing an idle Basler (release from liveOD, grab a frame)
+
+A Basler is USB-exclusive: while liveOD holds it open, nothing else can. Since
+2026-09-24 a camera that **no run is using** can be closed in liveOD from the
+command line, and one frame pulled off it through the beacon Basler server
+(the `beacon-basler-server` on the camera PC). The liveOD server refuses to
+close the camera the run in progress is using, and refuses every *open* during
+a run; closing a camera the run does not use is allowed, so this works while a
+run on another camera is going.
+
+```bash
+python -m waxx.util.live_od.camera_cli list                 # what liveOD holds, and the run's camera
+python -m waxx.util.live_od.camera_cli release xy_basler    # close it in liveOD (refused if the run uses it)
+python -m waxx.util.live_od.camera_cli grab xy_basler --release --reopen --save shot.png
+python -m waxx.util.live_od.camera_cli open xy_basler       # hand it back
+```
+
+`grab` refuses when liveOD holds the camera unless you pass `--release`;
+`--reopen` gives it back afterwards. A camera left closed is reopened by the
+next run that needs it (`CameraNanny.persistent_get_camera`). The grab waits for
+a *fresh* frame: in trigger mode that is the next hardware trigger (default
+10 s), in free run the next exposure (3 s); `--trigger-mode On|Off` sets the
+mode for the grab and restores it.
+
+From Python (host side, e.g. in `prepare()` or an `@rpc`), without liveOD in
+the picture:
+
+```python
+from beacon.basler.frame_grabber import grab_frame
+fr = grab_frame(cameras.xy_basler, timeout=10)   # serial, DeviceUserID, or a BaslerParams
+fr.image, fr.timestamp, fr.exposure_us, fr.gain, fr.trigger_mode
+```
+
+`beacon-basler-grab list|status|grab` is the same without liveOD. The liveOD
+client side is `LiveODClient.cameras()` / `release_camera()` / `open_camera()`;
+`POLL` now carries `cameras` and `run_camera_key`.
+
+---
+
+## Incomplete runs
+
+A camera run asks for `N_img` frames. If fewer arrive — a trigger the camera was
+not ready for (the dark trigger inside the Andor's readout floor, as in run 80704 on
+2026-09-24), a camera timeout, a driver error — the run is **kept, not deleted, and
+marked incomplete**:
+
+- the camera thread stops waiting, the image writer closes the file, and the
+  frames that did arrive stay in it;
+- `END_RUN` saves params and provenance as usual but leaves `run_complete=False`
+  and writes `run_finalized=True`, `data_complete=False`, `incomplete_reason`,
+  `images_expected`, `images_received` as file attributes;
+- the experiment's terminal and the liveOD log both get an error banner, and
+  `atomdata` prints one when it loads the file.
+
+Frames are stored by **arrival index**, so a dropped trigger leaves no gap: every
+later frame lands one slot early and the last slots are empty. The images of an
+incomplete run therefore do not line up with the shots, and the flag is how a
+reader learns not to trust that assignment. Nothing is repaired automatically.
+
+During the run, liveOD warns `Camera is N frame(s) behind after shot k` once the
+camera is a whole shot short of what the completed shots must have produced. It
+is a warning, not an abort: the kernel can run a shot ahead of the hardware, so a
+momentary deficit can be legitimate. The count against `N_img` at `END_RUN` is
+what decides the flag.
+
+A camera that never opened (nothing was measured) is still handled as before: the
+grab thread deletes the file, and the experiment fails waiting for camera-ready.
+
+## Asking the server what happened to a run
+
+The server keeps its recent log records in memory, tagged with the run that was
+current when they were logged, and an index of runs with how each ended
+(`saved`, `saved_incomplete`, `discarded`, `save_failed`, `nothing_written`,
+`in_progress`). Any process on the lab network can ask for them over the command
+socket with the read-only `GET_LOG` tag:
+
+```python
+from waxx.util.live_od.live_od_client import LiveODClient
+c = LiveODClient()
+c.list_runs()                 # [{seq, run_id, name, t_start, t_end, outcome, detail, ...}, ...]
+c.get_log(80704)              # {"run": {...}, "records": [{t, levelname, msg, thread, ...}, ...]}
+c.get_log(seq=12)             # an unsaved run (run id 0), by the server's own counter
+c.poll()                      # run state, shot and frame counts, how the last run ended
+```
+
+`.claude/skills/run-experiment/scripts/run_log.py` is the command-line form. The
+buffer starts when the server starts; the rotating file `~/.waxx/logs/live_od.log`
+on the server's machine holds the longer record.
+
 ---
 
 ## Troubleshooting
