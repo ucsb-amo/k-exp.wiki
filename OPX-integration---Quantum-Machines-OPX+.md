@@ -89,7 +89,15 @@ def scan_kernel(self):
     ...
 ```
 
-- `self.opx.use(seq, simulate=True)` builds the program, sends it to the QOP simulator, plots the waveform report and exits before any hardware runs. `OPXBench` does the same from a notebook without an experiment.
+- `self.opx.use(seq, simulate=True)` builds the program, sends it to the QOP simulator, opens the **pulse viewer** (below) and exits before any hardware runs. `OPXBench.simulate(seq, shots=, duration=)` does the same from a notebook without an experiment (`kexp/experiments/qm/opx_bench_demo.ipynb`).
+
+### The pulse viewer
+
+`waxx.util.seqview` is a PyQt6/pyqtgraph window that opens on every simulation (`viewer=False` / `simulate_viewer=False` to skip it; the QM waveform report then pops instead, or with `web_plot=True` as well). It runs as a separate process, so a notebook cell never blocks, and a re-run refreshes the open window in place, keeping zoom, selection and lane layout.
+
+What it draws is **what the simulator reported**, annotated from the trace-time op log (`kexp.control.opx.trace_log`): every `qua.play/wait/measure/...` the builder emits is recorded with the sequence source line that called it, the `ctx.` macro, the parameter expression and its per-shot value, and the requested duration. `kexp.control.opx.viewer` matches that log to the waveform report per element, in order, and turns disagreements into diagnostics rather than hiding them: a `duration` shorter than the program gives a red hatched "not simulated" band and an error badge; a pulse the report has but the program did not ask for (or the reverse) is an error; a length rounded to the 4 ns grid is flagged on the bar.
+
+Lanes, top to bottom: overview strip (draggable view region), shots header (index + scanned values), sequence steps (one bar per macro call, grey hatch for the handoff/hand-back framing), light-ON per beam (a bar = the RF switch passes), ADC acquire windows, hand-back trigger; `P` shows the physical ports (digital level traces labelled BLOCK/pass, analog drive envelopes with phase-reset and frequency-change markers). Hover for the details, click a bar to jump to its code line (and vice versa), Shift+drag or `A`/`B` for snapping cursors with Δ and 1/Δ, `Home`/`F` fit shot/all, `,`/`.` step shots, `[`/`]` jump edges. **Help → Keys and mouse** in the window lists everything; the demo notebook walks through it.
 - Measurements arrive in `ad.data.<key>` like any container, unshuffled with the rest; `ad.data.opx_data_valid` is 1 for shots the OPX actually ran and NaN-filled otherwise.
 - The generated QUA program is saved in the run file as the attribute `opx_qua_program`.
 - The liveOD **Adjust** panel is refused for any parameter the sequence read, directly or through a derived quantity: the OPX baked its values at `finish_prepare` and would not follow the panel. Scan such parameters as xvars.
