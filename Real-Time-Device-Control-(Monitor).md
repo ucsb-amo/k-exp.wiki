@@ -6,22 +6,31 @@
 
 The Monitor system enables real-time control of hardware devices (DDS, TTL, DAC) through a GUI when no experiment is running. It consists of three main components: 
 
-1. **Monitor Class** — Detects changes in a JSON config file and applies them to hardware
-2. **Monitor Server** — Manages the background experiment lifecycle
-3. **Device State GUI** — User interface for adjusting device settings
+1. **Monitor Class** (`waxx.base.monitor.Monitor`) — runs inside a background ARTIQ experiment, detects changes in a JSON device-state file and applies them to hardware
+2. **Monitor Server** (`waxx.util.guis.monitor_server_headless`, launched by the Server Dashboard) — manages the background experiment lifecycle and is the **sole writer** of the JSON file
+3. **Device Control GUI** (`waxx.util.guis.device_control_gui`, in the Client Dashboard) — user interface for adjusting device settings
 
 ```
-┌──────────────────┐     ┌──────────────────┐     ┌──────────────────┐
-│  Device State    │     │  JSON Config     │     │  Monitor         │
-│  GUI             │────►│  File            │────►│  (Background     │
-│                  │     │                  │     │   Experiment)    │
-└──────────────────┘     └──────────────────┘     └──────────────────┘
-        │                                                  │
-        │            ┌──────────────────┐                  │
-        └───────────►│  Monitor Server  │◄─────────────────┘
-                     │  (Lifecycle Mgr) │
-                     └──────────────────┘
+┌──────────────────┐  TCP: update /       ┌──────────────────┐  writes   ┌──────────────────┐
+│  Device Control  │  get_state / status  │  Monitor Server  │──────────►│  JSON device-    │
+│  GUI (client)    │─────────────────────►│  (lifecycle mgr, │           │  state file      │
+│                  │◄─────────────────────│   sole JSON      │           │  (network share) │
+└──────────────────┘  UDP push            │   writer)        │           └──────────────────┘
+                      (state_update)      └──────────────────┘                    │
+                                             ▲        │ launches `ar monitor.py`  │ read only when
+                              TCP: monitor   │        ▼                           │ get_version moved
+                              ready / run    │  ┌──────────────────┐              │
+                              complete /     └──│  Monitor         │◄─────────────┘
+                              get_version       │  (background     │
+                                                │   experiment)    │
+                                                └──────────────────┘
 ```
+
+Clients never write the JSON file themselves. The GUI sends a delta to the
+server over TCP; the server merges it into the file atomically, bumps a
+**version** counter, and pushes the change to every GUI over UDP so all open
+windows stay in sync. The Monitor experiment asks the server for the version
+and only re-reads the file when it has moved.
 
 ---
 
@@ -54,16 +63,28 @@ MONITOR_STATE_FILEPATH = os.path.join(DATA_DIR, 'device_state_config.json')
 
 `Monitor.__init__` creates a `MonitorClient` internally.  When
 `MonitorClient()` is constructed it listens on the LAN for a UDP beacon from
-the Monitor Server (server ID `"monitor"`).  Once the beacon is received the
-client stores the server's IP and ephemeral TCP port automatically — no
-hard-coded IP address anywhere.
+the Monitor Server.  The server ID is **scoped to the hardware**: the host
+octet of `core_addr` in the device DB pointed to by `%db%`, e.g.
+`"monitor:86"` (plain `"monitor"` when no `db` is set — see
+`waxx/util/comms_server/hardware_id.py`).  This is what lets two machines'
+monitor servers coexist on one subnet, and what makes a second server for the
+same hardware refuse to start.  Once the beacon is received the client stores
+the server's IP and ephemeral TCP port automatically — no hard-coded IP
+address anywhere.
 
 See [Network and Firewall Setup](Network-and-Firewall-Setup) for the one-time
 firewall configuration required for beacon packets to reach across machines.
 
 ### The JSON Configuration File
 
-The Monitor watches a JSON file that stores the current state of all devices:
+The Monitor watches a JSON file that stores the current state of all devices.
+Only the Monitor Server writes it (atomically, via
+`waxx/util/device_state/state_file_io.py`), plus the experiment's own
+`end()` (see below).  Besides the values shown, each entry carries a
+`force_update_counter` (bumped by the GUI's force-update button so the monitor
+re-sends every parameter of that device even if nothing changed) and DDS
+entries with DAC power control carry `dac_ch_key`, the DAC entry the server
+keeps in sync with `v_pd`:
 
 ```json
 {
@@ -147,11 +168,24 @@ class Monitor:
         # Similar for TTL and DAC devices... 
 ```
 
-The `detect_changes()` method compares the current JSON file to the last known state and builds update lists:
+The `detect_changes()` method (host side, called as an RPC from the
+`monitor_loop` kernel every 100 ms) compares the current JSON file to the last
+known state and builds update lists:
 
 ```python
 def detect_changes(self):
+    # Version gate: the JSON lives on a network share, so first ask the
+    # server whether anything changed.  Fetched BEFORE the read so an update
+    # that lands in between is seen as "moved" next time, never missed.
+    server_version = self._fetch_server_version()       # {"type": "get_version"}
+    if (self.last_config_data is not None
+            and server_version is not None
+            and server_version == self._last_seen_version):
+        self.clear_update_lists()
+        return <empty update lists>                      # file not touched
+
     current_config = self.load_config_file()
+    self._last_seen_version = server_version            # None on failure -> read again next time
     
     # Compare DDS devices
     for device_name, new_config in current_config.get('dds', {}).items():
@@ -166,6 +200,18 @@ def detect_changes(self):
     self.last_config_data = current_config
     return self.dds_frequency_amplitude_updates, ... 
 ```
+
+**The version-gated read.**  The server bumps an integer version on every
+accepted update (GUI deltas and the linked `v_pd`↔DAC propagation).  The
+monitor asks for it with `{"type": "get_version"}` each iteration and only
+reads the file when the version differs from the one it last read against.
+The first call always reads the file, as does any call for which the version
+request fails or does not parse (then `None` is recorded so the next iteration
+reads again; after a failure the server is not asked again for 5 s so a dead
+server does not add connect timeouts to every iteration).  `end()` of a
+finished experiment regenerates the file **without** going through the server
+— but the monitor is restarted after every run and its first read picks that
+up, so nothing is missed.
 
 Then `apply_updates()` executes the pre-compiled kernels:
 
@@ -206,7 +252,14 @@ Then the JSON must use keys `"d2_3d_c"`, `"d2_3d_r"`, and `"imaging"` — not `"
 
 To regenerate, run `kexp/util/guis/device_state_gui/generate_state_file.py` in command line. For convenience, you can do the same by using `Regenerate State File.bat` in `kexp/_bat`, for which there is also a Start Menu shortcut on kong.
 
-> ⚠️ **Warning**: If the JSON keys don't match the `_id` file attribute names, the Monitor will silently fail to find the device and skip the update. Always regenerate after modifying `_id` files. 
+In practice the monitor now does this for you: on start,
+`Monitor.reconcile_state_file()` rebuilds the file's key set from the device
+frames (keys from the `_id` files, values from the file, migrated by channel
+across a rename) and logs what it added, removed or renamed.  If
+`detect_changes` still sees keys it has no kernel for, it signals the server
+to restart the monitor, and the restart reconciles.
+
+> ⚠️ **Warning**: A JSON key with no matching `_id` attribute is skipped by the Monitor (it has no pre-compiled kernel for it). Regenerate — or just restart the monitor — after modifying `_id` files. 
 
 ---
 
@@ -240,14 +293,19 @@ class MyExperiment(EnvExperiment, Base):
 Inside `end()`, the Monitor writes the current device states to the JSON: 
 
 ```python
-# waxx/base/expt.py
-def end(self, expt_filepath):
+# waxx/base/expt.py  (kexp Base.end(...) -> waxx Expt.end_wax)
+def end_wax(self, expt_filepath, restart_monitor=True, ...):
     # ... save data ...
     
     if hasattr(self, 'monitor'):
-        self.monitor.update_device_states()  # Write current state to JSON
-        self.monitor.signal_end()            # Tell server experiment is done
+        self.monitor.update_device_states()  # Write current state to JSON (directly, not via the server)
+        if restart_monitor:
+            self.monitor.signal_end()        # "run complete" -> the server starts the monitor
 ```
+
+The abort paths (liveOD reset, `RTIOUnderflow`) in `waxa.base.scribe` make the
+same two calls, so the monitor comes back after an aborted run as well.  The
+monitor experiment itself is what sends `monitor ready` once its loop is up.
 
 The `update_device_states()` method reads the current values from all DDS, TTL, and DAC wrapper objects and writes them to the JSON file, so the GUI reflects the actual hardware state.
 
@@ -257,9 +315,20 @@ The `update_device_states()` method reads the current values from all DDS, TTL, 
 
 The Monitor Server is a separate process that manages the lifecycle of the Monitor background experiment.  It runs continuously and:
 
-1. Starts the Monitor experiment when no user experiment is running
-2. Stops the Monitor when a user experiment needs to run
-3. Restarts the Monitor after the user experiment signals completion
+1. Starts the Monitor experiment on request (`reset`), or when a user experiment signals completion (`run complete`)
+2. Notices when the Monitor dies because a user experiment took the core device, and says so
+3. Stops the Monitor and leaves it stopped when asked (`stop`)
+4. Owns the JSON file: merges client deltas, bumps the version, pushes changes to GUIs
+
+It does **not** auto-start the monitor when the dashboard comes up (that would
+interrupt any experiment already running on the hardware); the first start is
+the Device Control panel's start button, a `reset`, or the next `run complete`.
+
+There are two entry points with identical behaviour: the headless
+`HeadlessMonitorServer` (`waxx/util/guis/monitor_server_headless.py`) the
+Server Dashboard runs, and the legacy standalone window `MonitorServerGUI`
+(`waxx/util/guis/monitor_server_gui.py`).  Both refuse to start if a beacon
+for the same hardware-scoped id is already on the subnet.
 
 ### Server Architecture
 
@@ -269,93 +338,151 @@ The Monitor Server is a separate process that manages the lifecycle of the Monit
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                  │
 │  ┌──────────────┐    ┌──────────────┐    ┌──────────────┐       │
-│  │ Status:       │    │ MonitorMgr   │    │ CommServer   │       │
-│  │ RUNNING /    │    │ (Thread)     │    │ (Socket)     │       │
-│  │ STOPPED /    │    │              │    │              │       │
-│  │ WAITING      │    │ Runs artiq   │    │ Listens for  │       │
-│  └──────────────┘    │ experiment   │    │ messages     │       │
-│                      └──────────────┘    └──────────────┘       │
-│                                                                  │
+│  │ MonitorStatus│    │ MonitorMgr   │    │ MonitorUDP-  │       │
+│  │ READY /      │    │ (QThread)    │    │ Server (TCP  │       │
+│  │ LOADING /    │    │ spawns       │    │ responder,   │       │
+│  │ NOT_READY    │    │ `ar monitor` │    │ JSON writer, │       │
+│  │ + sub_state  │    │ classifies   │    │ UDP push)    │       │
+│  └──────────────┘    │ its exit     │    └──────────────┘       │
+│                      └──────────────┘                            │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
+The status is derived by an 8 Hz check of whether the manager's subprocess is
+alive, plus the `monitor ready` message that marks the moment the monitor loop
+is actually applying changes.
+
 ### Communication Protocol
 
-The Monitor experiment and user experiments communicate with the server via simple socket messages:
+Everything talks to the server over **TCP**, one newline-framed message per
+request with one newline-framed reply (`CommClient.send_message`).  Plain-text
+commands:
 
-| Message | Sender | Meaning |
-|---------|--------|---------|
-| `READY` | Monitor | Monitor is running and ready to apply changes |
-| `END` | User Experiment | User experiment finished, restart Monitor |
-| `STATUS` | GUI/Client | Request current server status |
-| `STOP` | GUI/Client | Force stop the Monitor |
+| Message | Sender | Meaning | Reply |
+|---------|--------|---------|-------|
+| `status` | GUI / client | Legacy status poll | the `ReadyBit` integer as a string: `0` READY, `1` LOADING, `2` NOT_READY |
+| `status_json` | GUI / client | Structured status poll | JSON dict, see below |
+| `reset` | GUI / client | (Re)start the monitor experiment | state integer |
+| `stop` | GUI / client | Stop the monitor experiment and leave it stopped | `OK` |
+| `run complete` | user experiment (`end()` / abort paths) | Experiment released the hardware — start the monitor | state integer |
+| `monitor ready` | monitor experiment (`monitor_loop`) | The loop is applying changes — state becomes READY | state integer |
+
+Structured JSON requests (the message starts with `{`):
+
+| Request | Sender | Reply |
+|---------|--------|-------|
+| `{"type": "update", "device_type": "dds"\|"dac"\|"ttl", "device_name": ..., "changes": {...}}` | Device Control GUI | `{"status": "ok", "version": N}` — the delta is merged into the file atomically, the version bumped, and a `state_update` pushed to all GUIs over UDP |
+| `{"type": "get_state"}` | GUI on start / resync | `{"status": "ok", "version": N, "config": {...full file...}}` |
+| `{"type": "get_version"}` | monitor experiment, each loop | `{"status": "ok", "version": N}` |
+
+Errors come back as `{"status": "error", "msg": "..."}`.  The version starts at
+the server's start time in epoch seconds, so a restarted server always hands
+out versions higher than any a client still holds.
+
+`MonitorClient` (`waxx/util/comms_server/comm_client.py`) wraps these:
+`check_status()`, `get_status()`, `send_reset()`, `send_stop()`, `send_end()`,
+`send_ready()`, `send_update(...)`, `get_state()`.
 
 ```python
-# In the Monitor background experiment
-def run(self):
-    self.monitor.signal_ready()  # Tell server we're running
-    
-    while True: 
-        self.monitor.detect_changes()
-        self.monitor.apply_updates()
-        delay(100.e-3)  # Check every 100ms
+# In the Monitor background experiment (kexp/experiments/tools/monitor.py -> Monitor.monitor_loop)
+@kernel
+def monitor_loop(self):
+    self.signal_ready()                       # "monitor ready"
+    while True:
+        keys_changed = self.sync_change_list()   # RPC -> detect_changes()
+        if keys_changed:                       # schema changed: ask for a restart
+            self.signal_end()
+            break
+        self.apply_updates()
+        delay(100.e-3)                        # Check every 100 ms
 
-# In user experiment's end() method
+# In user experiment's end() method (waxa Scribe)
 def end(self, expt_filepath):
-    self.monitor.signal_end()  # Tell server to restart Monitor
+    self.monitor.update_device_states()       # write the hardware's state to the JSON
+    self.monitor.signal_end()                 # "run complete" -> server starts the monitor
 ```
 
-### Server Status and Reset
+### Server Status, Reset and Stop
 
-The server maintains a status that can be checked by the GUIs:
+The server's state is a `ReadyBit` (`waxx/util/comms_server/comm_server.py`)
+plus a **sub_state** saying why (`MonitorStatus` in `monitor_server_gui.py`):
 
-- **RUNNING**: Monitor experiment is active and applying changes
-- **STOPPED**: Monitor is not running (user experiment in progress)
-- **WAITING**: Server is waiting for Monitor to start
-- **ERROR**: Something went wrong
+| `state` | `state_name` | `sub_state` | Meaning |
+|---|---|---|---|
+| 0 | `READY` | `running` | `monitor ready` received; the loop is applying changes |
+| 1 | `LOADING` | `starting` | the `ar monitor.py` process is up, compiling / initialising, no `monitor ready` yet |
+| 2 | `NOT_READY` | `never_started` | server just came up; nothing has been started yet |
+| 2 | `NOT_READY` | `stopped_on_request` | a `stop` command (or the dashboard) stopped it; stays stopped until `reset` / `run complete` |
+| 2 | `NOT_READY` | `interrupted_by_run` | the core-device connection was closed — another experiment was submitted (expected) |
+| 2 | `NOT_READY` | `exited` | the monitor experiment exited on its own with code 0 |
+| 2 | `NOT_READY` | `failed` | non-zero exit: compile error, import error, core device unreachable, ... (the server log has the diagnosis) |
+| 2 | `NOT_READY` | `preflight_failed` | the monitor experiment path is unset / missing, so nothing was launched |
 
-Both the **Monitor Server GUI** and the **Device State GUI** have a status indicator and reset button: 
+`status_json` returns exactly these keys:
 
+```json
+{
+  "state": 2,
+  "state_name": "NOT_READY",
+  "sub_state": "interrupted_by_run",
+  "reason": "interrupted -- another experiment was probably submitted",
+  "since": 1790000000.123,
+  "pid": null,
+  "expt_path": "C:\\...\\kexp\\experiments\\tools\\monitor.py"
+}
 ```
-┌─────────────────────────────────────────┐
-│  Monitor Server                         │
-│  ─────────────────────────────────────  │
-│  Status: ● RUNNING                      │
-│                                         │
-│  [  Reset Server  ]  [  Stop Monitor  ] │
-│                                         │
-└─────────────────────────────────────────┘
-```
+
+`reason` is the human-readable detail (may be `""`), `since` is the epoch time
+the current (state, sub_state) began, `pid` is the monitor experiment's
+process id while it is running (else `null`).  The legacy `status` reply is
+unchanged, so old pollers keep working.
+
+The **Device Control GUI** shows a status light and a start / reset button; the
+legacy **Monitor Server** window shows one big coloured button whose tooltip is
+the last reason the monitor stopped.
 
 **When to use Reset:**
-- If the status is stuck on "WAITING" or "ERROR"
-- If the Monitor doesn't restart after an experiment
+- If the status stays NOT_READY after an experiment finished (`run complete` never arrived — see Troubleshooting)
 - If you've made changes to the Monitor code and need to reload
+- If the monitor is READY but the hardware clearly isn't following the GUI
 
-Clicking **Reset** will:
-1. Force-stop any running Monitor experiment
-2. Clear the server state
-3. Attempt to restart the Monitor experiment
+**Reset** (`reset`, or the GUI button) kills any running monitor experiment and
+starts it again.  **Stop** (`MonitorClient.send_stop()`) kills it and leaves it
+stopped (`stopped_on_request`) until the next `reset` or `run complete` —
+useful when you need the core device free for something that is not an
+experiment.
 
 ---
 
-## The Device State GUI
+## The Device Control GUI
 
-The Device State GUI provides a user-friendly interface for adjusting device settings in real-time. 
+The Device Control GUI (`DeviceStateGUI` in `waxx/util/guis/device_control_gui.py`,
+embedded in the Client Dashboard as the monitor client panel) provides a
+user-friendly interface for adjusting device settings in real-time.  It never
+touches the JSON file: on start it asks the server for the full state
+(`get_state`), sends every edit as an `update` delta, and applies the
+`state_update` pushes the server broadcasts over UDP so several open GUIs stay
+in sync (a local edit awaiting its own echo is not clobbered by an incoming
+push).
 
-### Instant Updates
+### When a value is applied
 
-The GUI updates the JSON file **immediately when you type** — there is no "Apply" button. As soon as you change a value in a text box, the JSON is written, the Monitor detects the change, and the hardware is updated.
+A value in a spin box is sent when you press **Enter** (or the box loses
+focus), not on every keystroke.  The step buttons next to each field apply
+immediately.  With **instant apply** toggled on (the orange/red button in the
+DDS step-size bar) every edit is sent as you make it — handy for tuning, but
+then partially-typed values are applied too (typing `85.` sets 85.0 before you
+finish with `85.5`), so leave it off unless you are actively scanning a knob.
 
 ```
-User types    →    JSON updated    →    Monitor detects    →    Hardware updated
-  "110.5"           instantly            within 100ms           within 1ms
+Enter pressed  →  update sent   →  server writes JSON,  →  Monitor sees the      →  Hardware updated
+(or instant       over TCP         bumps version,          version move, reads      within ~1 ms
+ apply on)                         pushes to GUIs          the file (≤100 ms)
 ```
 
-This means:
-- ✅ Changes appear almost instantly on the hardware
-- ⚠️ Typos are also applied instantly (e.g., typing "1" before "110" briefly sets 1 Hz)
-- ⚠️ Partially-typed values are applied (typing "85." sets 85.0 before you finish with "85.5")
+Each device also has a **force update** button, which bumps that device's
+`force_update_counter` so the monitor re-sends every parameter of the device
+even when the values did not change (e.g. after a hardware power cycle).
 
 ### GUI Layout
 
@@ -380,30 +507,44 @@ This means:
 └─────────────────────────────────────────────────────────────────┘
 ```
 
+### TTL buttons: toggle vs. pulse mode
+
+Each TTL button is an **On / Off toggle** by default. **Right-click** the button
+for a menu that switches it to a **Pulse button**. A pulsed button sends
+`ttl_state = 1`, waits for the monitor server to acknowledge the write (the
+server writes the JSON atomically before replying, so the "on" is on disk),
+holds for `TTL_PULSE_HOLD_S` (three monitor poll periods, 0.3 s), then sends
+`ttl_state = 0`. Waiting for the ack is what makes the pulse safe: the GUI's
+update sender coalesces rapid edits to the same device last-wins, so "on"
+and "off" queued back to back would collapse into a single "off". The pulse
+is always on-then-off, so a channel that is already on ends the pulse off.
+If no ack arrives within 2 s the "off" is sent anyway. The choice is
+remembered per device across GUI restarts (`QSettings`, org `waxx`, app
+`device_control_gui`). Constants live at the top of
+`waxx/util/guis/device_control_gui.py`.
+
 ---
 
-## Known Limitation:  DAC-Controlled DDS Power
+## DAC-Controlled DDS Power (`v_pd`)
 
 Some DDS channels use a DAC channel for power control via a voltage-variable attenuator (VVA) or power servo (`v_pd` parameter). In the codebase, this is handled by the DDS wrapper class storing a reference to a DAC channel: 
 
 ```python
 # In dds_id.py
-self.imaging = DDS(urukul_idx=1, ch=2, v_pd=0.5, dac_ch=3)
+self.imaging = self.dds_assign(1, 2, ..., dac_ch_vpd=self.dac.imaging_vpd)
 ```
 
-**However, there is a known issue**: The DDS GUI panel shows a `V_PD` field, but this value is **not correctly synchronized** with the actual DAC voltage because:
+The state-file generator records this link as `dac_ch_key` in the DDS entry,
+and the server keeps the two sides in sync (`MonitorUDPServer._propagate_linked_vpd`):
+an `update` that changes a DDS `v_pd` is also written to the linked DAC entry's
+`voltage`, and a DAC `voltage` change is written back to every DDS whose
+`dac_ch_key` is that DAC — each as its own version bump and UDP push, so the
+DDS and DAC tabs of every open GUI agree.  `force_update_counter` bumps
+propagate the same way so the linked pair is force-updated together.
 
-1. The DDS object stores `v_pd` as an attribute
-2. When `v_pd` is changed, the DDS wrapper calls the DAC to set the voltage
-3. But the DAC_CH wrapper object's internal state is not updated
-4. The JSON reflects the DDS's `v_pd` attribute, not the DAC's actual voltage
-
-This means: 
-- ⚠️ The `V_PD` dropdown in the DDS panel may show stale values
-- ⚠️ Changing `V_PD` in the DDS panel works (hardware is updated), but the DAC tab won't reflect the change
-- ✅ Directly changing the DAC channel voltage in the DAC tab will work correctly
-
-**Workaround**:  If you need precise power control, use the DAC tab directly rather than the V_PD field in the DDS panel. 
+The monitor then sends both writes to the hardware (`set_dds(v_pd=...)` and
+`dac.set(v)`), which land on the same channel with the same value, so this is
+harmless. 
 
 ---
 
@@ -411,22 +552,22 @@ This means:
 
 ### Monitor not applying changes
 
-1. **Check server status** — Is it showing "RUNNING"? 
-2. **Check JSON keys** — Do they match your `_id` file attribute names?
-3. **Regenerate JSON** — Run the generator script after any `_id` file changes
-4. **Check file path** — Is the Monitor watching the same JSON file the GUI is editing?
+1. **Check server status** — Is it READY (`running`)? `MonitorClient().get_status()` gives the state, sub_state and reason; the server dashboard log has the full diagnosis for a `failed` exit (exit code, likely cause, last lines of the monitor's output, and the launch environment).
+2. **Check JSON keys** — Do they match your `_id` file attribute names? A restart reconciles them.
+3. **Check file path** — Is the Monitor watching the same JSON file the server is writing (`MONITOR_STATE_FILEPATH`)? The server logs `device state file: ...` at start; `no config path` errors from the GUI mean the server was launched without one (an unset env var / unmapped drive).
 
 ### Monitor not restarting after experiment
 
-1. **Check that `end()` is called** — Must be in `analyze()` method
+1. **Check that `end()` is called** — Must be in `analyze()` method; it sends `run complete`
 2. **Check server discovery** — Is the Monitor Server process running on the server PC?  If `MonitorClient` cannot find the beacon it will raise a `RuntimeError` in `prepare()`.  Check that the server machine's Python firewall rules allow UDP port 50099 (see [Network and Firewall Setup](Network-and-Firewall-Setup)).
-3. **Click Reset** — On either the Server GUI or Device State GUI
+3. **Check the sub_state** — `stopped_on_request` means someone sent `stop`; `preflight_failed` means the monitor experiment path is wrong; `failed` means it crashed — read the log
+4. **Click Reset** — On either the Server GUI or Device Control GUI
 
 ### GUI shows stale values
 
 1. **Run an experiment with `end()`** — This updates the JSON with actual hardware state
-2. **Regenerate JSON** — If devices were added/removed
-3. **Restart GUI** — GUI loads JSON on startup
+2. **Regenerate JSON / restart the monitor** — If devices were added/removed
+3. **Restart GUI** — GUI resyncs from the server (`get_state`) on startup
 
 ---
 
@@ -434,10 +575,10 @@ This means:
 
 | Component | Role |
 |-----------|------|
-| **Monitor** | Background experiment that detects JSON changes and applies to hardware |
-| **JSON Config** | Stores current device states; edited by GUI, read by Monitor |
+| **Monitor** | Background experiment that detects JSON changes (version-gated file read) and applies them to hardware |
+| **JSON Config** | Stores current device states; written by the Monitor Server (and `end()`), read by the Monitor |
 | **Pre-compiled Kernels** | Enable fast hardware updates without string parsing at runtime |
-| **`_id` Files** | Define device keys that must match JSON keys |
-| **`end()` method** | Updates JSON with actual hardware state after experiment |
-| **Monitor Server** | Manages Monitor lifecycle, restarts after user experiments |
-| **Device State GUI** | User interface with instant-update behavior |
+| **`_id` Files** | Define device keys that must match JSON keys; the monitor reconciles the file on start |
+| **`end()` method** | Updates JSON with actual hardware state after experiment, sends `run complete` |
+| **Monitor Server** | Sole JSON writer; manages Monitor lifecycle (READY / LOADING / NOT_READY + sub_state); TCP commands + UDP pushes |
+| **Device Control GUI** | User interface; applies on Enter (or instant apply), TTL toggle/pulse mode, talks only to the server |
