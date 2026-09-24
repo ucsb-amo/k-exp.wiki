@@ -4,7 +4,7 @@
 *   [PC Setup](PC-Setup)
 *   [Network and Firewall Setup](Network-and-Firewall-Setup)
 *   [Intro to networking concepts](Networking-intro)
-*   [Restoring the code environment](Restoring-the-code-environment-from-a-backup)
+*   [Syncing / restoring the code environment](Restoring-the-code-environment-from-a-backup)
 *   [Starting up the experiment](Starting-up-the-experiment)
 *   [Standard terminology](Standard-terminology)
 
