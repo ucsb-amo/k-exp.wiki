@@ -92,7 +92,7 @@ The launch scripts (`kexp/_bat/*`) and `waxa`'s data layer read these machine-wi
 
 * Make sure Google Drive is installed and running, and that you can see the `Tweezers` drive at `G:\Shared Drives\Tweezers` (the experiment code reads its notification-email settings from there).
 
-* Hit the Windows key, type `powershell`, and click **Run as Administrator** to open an admin PowerShell. Then run the following, which sets the rest of the variables and adds LLVM and the launch shortcuts to `PATH`:
+* Hit the Windows key, type `powershell`, and click **Run as Administrator** to open an admin PowerShell. Then run the following, which sets the rest of the variables, adds LLVM to `PATH`, and sets up the launch shortcuts:
 
 ```powershell
 # Reusable helper for semicolon-delimited machine env vars (Path, PATHEXT, etc.)
@@ -131,14 +131,9 @@ function Add-ToMachineEnvList {
     [System.Environment]::SetEnvironmentVariable($Name, ($parts -join ';'), "Machine")
 }
 
-# Your existing PATH additions
 Add-ToMachineEnvList -Name "Path" -Values @(
     "C:\Program Files\LLVM\bin"
-    "$env:code\k-exp\kexp\_bat\shortcuts"
 )
-
-# New PATHEXT addition (only if missing)
-Add-ToMachineEnvList -Name "PATHEXT" -Values @(".LNK")
 
 function Set-MachineEnvVar {
     param(
@@ -162,7 +157,13 @@ Set-MachineEnvVar @{
     bat    = "$env:code\k-exp\kexp\_bat"
     data   = "B:\_K\PotassiumData\"
 }
+
+# Launch shortcuts: kexp\_bat\shortcuts on PATH and .LNK in PATHEXT (so `ar` works in any
+# terminal), and the folder in Windows Search (so the Start menu finds "Server Dashboard" etc.)
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:code\k-exp\kexp\_bat\setup_shortcuts.ps1"
 ```
+
+* `setup_shortcuts.ps1` only adds what is missing, so it is safe to rerun (e.g. after moving the `code` folder). It edits `PATH` in the registry directly, so a long `PATH` is not cut at 1024 characters the way `setx` cuts it, and it saves a backup to `%LOCALAPPDATA%\kexp\` before changing anything. Add `-WhatIf` to see what it would change, or `-ExcludeRestOfCode` to keep the rest of the `code` folder (repos, `.venv`) out of the search index.
 
 * **Restart all terminal windows for the changes to environment variables to take effect.**
 
