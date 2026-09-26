@@ -200,9 +200,16 @@ uv sync
 
 `uv sync` installs every workspace repo as an editable package, so `import kexp`, `import waxa`, `import waxx` work from anywhere. To update it later (pull the `code` repo, then `uv sync`), add a package, or fix a broken venv, see [Syncing / restoring the code environment](https://github.com/ucsb-amo/k-exp/wiki/Restoring-the-code-environment-from-a-backup).
 
-**Windows Terminal:** make new terminals open in the `kpy` environment.
+**Windows Terminal:** make new terminals open in the `kpy` environment. In a new terminal window (so it sees the environment variables from step 4), run:
+
+```cmd
+%code%\.venv\Scripts\python %code%\setup\windows_terminal.py
+```
+
+This adds a `kpy` profile (Command Prompt with `%kpy%` activated, starting in `k-exp\kexp\experiments`) and a `kpy (admin)` profile that runs as administrator, and makes `kpy` the default. It backs up Terminal's `settings.json` before writing and is safe to rerun. Add `--dry-run` to see what it would change without writing anything, or `--start-on-login` to also launch Terminal when you log in. If it says no settings file was found, open Windows Terminal once and run it again.
+
 <details>
-<summary> Instructions for default terminal setup </summary>
+<summary> Doing it by hand instead </summary>
 
 1. Open the settings in Terminal (the dropdown arrow up near the tabs)
 2. Click "Profiles" on the left and click "Add a new profile" (might have to scroll down)
@@ -227,7 +234,7 @@ New to this? See [Intro to networking concepts](https://github.com/ucsb-amo/k-ex
 
 ## 7. Verify
 
-Open a terminal, activate the environment (`%kpy%`), and check the packages import:
+Open a new terminal (the `kpy` profile activates the environment; without it, run `%kpy%` first) and check the packages import:
 
 ```cmd
 python -c "import kexp, waxa, waxx; print('ok')"
