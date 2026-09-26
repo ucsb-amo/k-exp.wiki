@@ -44,4 +44,5 @@
 *   [Changing the data directory](Changing-data-directory)
 
 # Misc
+*   [Demons — odd failure modes](Demons)
 *   [Miscellaneous Notes Archaeology](https://github.com/ucsb-amo/k-exp/wiki/Miscellaneous-Archaeology)
