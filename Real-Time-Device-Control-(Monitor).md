@@ -79,8 +79,9 @@ firewall configuration required for beacon packets to reach across machines.
 
 The Monitor watches a JSON file that stores the current state of all devices.
 Only the Monitor Server writes it (atomically, via
-`waxx/util/device_state/state_file_io.py`), plus the experiment's own
-`end()` (see below).  Besides the values shown, each entry carries a
+`waxx/util/device_state/state_file_io.py`) -- including an experiment's
+end-of-run state, which `end()` sends to the server (see below) rather than
+writing itself.  Besides the values shown, each entry carries a
 `force_update_counter` (bumped by the GUI's force-update button so the monitor
 re-sends every parameter of that device even if nothing changed) and DDS
 entries with DAC power control carry `dac_ch_key`, the DAC entry the server
@@ -209,22 +210,38 @@ The first call always reads the file, as does any call for which the version
 request fails or does not parse (then `None` is recorded so the next iteration
 reads again; after a failure the server is not asked again for 5 s so a dead
 server does not add connect timeouts to every iteration).  `end()` of a
-finished experiment regenerates the file **without** going through the server
-— but the monitor is restarted after every run and its first read picks that
-up, so nothing is missed.
+finished experiment sends its end state through the server (`replace_state`),
+and the monitor is restarted after every run, so its first read picks that up.
 
-Then `apply_updates()` executes the pre-compiled kernels:
+With composite ops enabled the version request is a `poll`, which also hands
+over any queued ops (one round trip for both).
+
+**One int per idle iteration.**  `poll_changes()` returns bit flags
+(`FLAG_CHANNELS`, `FLAG_OPS`, `FLAG_SCHEMA`); the update lists
+(`channel_updates()`, each sized to its channel count + 1) and the op slots
+(`fetch_ops()`) cross the link only when there is something in them.  Every
+call starts from empty lists, so a failed file read can never re-apply the
+previous iteration's updates.
+
+Then `apply_updates()` executes the pre-compiled kernels, 2 ms of timeline
+slack first, each write in its own `try/except`: a write that raises (an
+underflow, a refused value) is reported by name in the monitor log and the
+rest of the batch -- and the loop -- carry on.
 
 ```python
 @kernel
 def apply_updates(self):
-    for i in range(N):
-        index, freq, amp = self.dds_frequency_amplitude_updates[i]
+    delay(T_UPDATE_SLACK)
+    for i in range(len(self.dds_frequency_amplitude_updates)):
+        index, f, a = self.dds_frequency_amplitude_updates[i]
         if index == -1:
             break
-        # Call the pre-compiled kernel for this specific device
-        self.dds_frequency_amplitude_kernels[index](self.expt, freq, amp)
-        delay(1.e-6)
+        try:
+            self.dds_frequency_amplitude_kernels[index](self.expt, f, a)
+        except:
+            self.core.break_realtime()
+            self.channel_update_failed(0, index)
+        delay(t0)
 ```
 
 ---
@@ -290,24 +307,127 @@ class MyExperiment(EnvExperiment, Base):
         self.end(expt_filepath)  # ← THIS IS CRITICAL
 ```
 
-Inside `end()`, the Monitor writes the current device states to the JSON: 
+Inside `end()`, the run's end state goes to the monitor server:
 
 ```python
 # waxx/base/expt.py  (kexp Base.end(...) -> waxx Expt.end_wax)
 def end_wax(self, expt_filepath, restart_monitor=True, ...):
     # ... save data ...
-    
+
     if hasattr(self, 'monitor'):
-        self.monitor.update_device_states()  # Write current state to JSON (directly, not via the server)
+        self.monitor.update_device_states(run_id=..., expt=...)  # -> server "replace_state"
         if restart_monitor:
             self.monitor.signal_end()        # "run complete" -> the server starts the monitor
 ```
 
-The abort paths (liveOD reset, `RTIOUnderflow`) in `waxa.base.scribe` make the
-same two calls, so the monitor comes back after an aborted run as well.  The
-monitor experiment itself is what sends `monitor ready` once its loop is up.
+The monitor experiment itself is what sends `monitor ready` once its loop is up.
 
-The `update_device_states()` method reads the current values from all DDS, TTL, and DAC wrapper objects and writes them to the JSON file, so the GUI reflects the actual hardware state.
+#### Aborted runs
+
+A run that ends on an exception never reaches `end()`, and ARTIQ writes a
+kernel's attribute values back to the host only when the kernel *returns* -- so
+after an abort the host's DDS/DAC/TTL objects still hold their pre-run values
+and nothing on the host knows what the kernel left the hardware at.  (Until
+2026-09-26 the liveOD-reset and `RTIOUnderflow` paths in `waxa.base.scribe`
+sent those pre-run host values as a *trusted* end state anyway.)
+
+Now `scan()` (waxx `Scanner`) catches any exception that ends the scan -- the
+liveOD **Abort** button, an error in a shot or a hook, `raise_underflow=True` --
+and before re-raising it unchanged:
+
+1. waits until everything already on the timeline has played out,
+2. copies every channel's kernel-side value with the monitor's snapshot kernel
+   (the same one the composite ops use for their write-back),
+3. hands it to the host (`Expt._report_abort_state`), which sends it as
+   `abort_state` and restarts the monitor (`run complete`), as `end()` does.
+
+The state is marked **trusted** (reason: *state of run N (expt) at its abort
+(cause)*), unless the run ended on an exception a channel write can raise
+itself -- `RTIOUnderflow`, `RTIODestinationUnreachable`, `ValueError`, or a shot
+abandoned on an `RTIOUnderflow` -- because then the write that raised may not
+have reached the hardware (`DAC_CH.set` caches the new voltage before writing
+it; the ramps cache it only after their last point).  The snapshot is still
+written, but the state stays **untrusted** with that reason.
+
+Not covered, and still untrusted afterwards: an exception *before* `scan()`
+(e.g. in `init_kernel` -- the kernel then still holds frame defaults for
+channels it has not written, so a snapshot would be wrong), a liveOD reset
+during the camera wait, and **Ctrl+C** or a killed process (the kernel dies with
+the connection).  Channels a run never writes are reported at their frame
+defaults, by `end()` and an abort alike.
+
+`update_device_states()` reads the current values from all DDS, TTL and DAC
+wrapper objects and sends them as one `replace_state`: the server writes them
+atomically, bumps the version, marks the state **trusted** again, journals a
+`run_end` and tells every GUI to resync (`state_reset`).  It never writes the
+file itself; if the server cannot be reached it says loudly that the file
+still describes the hardware as it was *before* the run.
+
+### Trusted and untrusted state
+
+When an experiment takes the core the monitor is interrupted
+(`interrupted_by_run`), and from then until that run's end state arrives the
+file cannot be known to match the hardware -- a run that crashes, is killed,
+or never calls `end()` leaves it wrong.  The server marks the state
+**untrusted** at that moment (with the run and time), stores the flag in the
+file's metadata, and broadcasts it.  Every tab of the Device Control GUI shows
+a red banner while it lasts.  It is cleared by the next `replace_state` (or a
+trusted `abort_state`, see *Aborted runs* above), or by
+**Trust state…** on that banner (you assert the file is right; recorded in
+the journal with your name).  Coil ramps from the Composite tab start from
+the Keysight's *measured* current while the state is untrusted, and are
+refused if there is no fresh reading.
+
+**Reset state…** on the same banner puts the hardware in a known state
+instead of vouching for it.  Restarting the monitor would not do that, because
+the monitor writes nothing to the hardware when it starts.  The server runs
+`kexp/experiments/tools/mot_observe.py` itself, via `%kpy% & ar`, the way it
+launches the monitor (`RESET_STATE_EXPT_PATH` in `kexp/config/ip.py`;
+`waxx.util.device_state.state_reset`).  That run takes the core, so anything
+still on it is cut off.  It re-initializes and switches off every DDS, then
+sets the MOT, with the **inner coil on at `i_mot`**.  Its `end()` sends its
+end state like any run's, and that end state is the only thing that marks the
+state trusted (reason: *end state of mot_observe, the state reset requested
+by …*); the monitor then restarts on `run complete`.  A reset that fails,
+exits without its end state, or runs past 180 s (killed) leaves the state
+untrusted, and the banner shows why (hover for its last output lines).
+
+The confirmation dialog shows `mot_observe.py`'s docstring, and warns when
+liveOD says a run is in progress.  The server refuses a reset while a run
+fence is up or another reset is running.  Every request, refusal and outcome
+is journalled (`state_reset_*`).
+
+### Runs announce themselves (the run fence)
+
+`finish_prepare` tells the server a run is about to take the core
+(`run_pending`, with its run id and a random token).  From then composite ops
+are refused -- so none can be queued in the gap before the monitor is
+interrupted -- until one of:
+
+* the run takes the core (the monitor is interrupted), or its end state
+  arrives;
+* the run **withdraws** at exit: a run that dies before its kernel takes the
+  core (a compile error -- ARTIQ compiles before it connects -- or an
+  exception in `finish_prepare` or host code) is otherwise invisible to the
+  server, so `Monitor.announce_run` registers an `atexit` handler that sends
+  `run_withdrawn` with the token unless the run's end state was accepted;
+* an operator clicks **Clear fence…** on the run banner (recorded with their
+  name) -- for a run killed hard, which runs no exit handler;
+* 120 s pass with the monitor still ready (the last resort).
+
+The server lifts a fence only for its own token, so a late withdraw or a
+stale click never lifts a newer run's fence.  The monitor experiment itself
+does not announce (`self._is_monitor = True`).
+
+### The pre-run check and run stamp
+
+After `finish_prepare_wax`, kexp's `Base.finish_prepare` asks the server for
+the device state, trust and its journal since the last run ended, evaluates
+the composite devices' hazards (a coil left at current), prints each as
+`[device state] *** ... ***`, and stores the whole report with the run's data
+as the `device_state_at_start` text (`waxx/util/device_state/run_stamp.py`).
+It warns; it never refuses a run.  It is the state *as recorded by the
+server*, and says whether that state was trusted.
 
 ---
 
@@ -371,9 +491,26 @@ Structured JSON requests (the message starts with `{`):
 
 | Request | Sender | Reply |
 |---------|--------|-------|
-| `{"type": "update", "device_type": "dds"\|"dac"\|"ttl", "device_name": ..., "changes": {...}}` | Device Control GUI | `{"status": "ok", "version": N}` — the delta is merged into the file atomically, the version bumped, and a `state_update` pushed to all GUIs over UDP |
-| `{"type": "get_state"}` | GUI on start / resync | `{"status": "ok", "version": N, "config": {...full file...}}` |
-| `{"type": "get_version"}` | monitor experiment, each loop | `{"status": "ok", "version": N}` |
+| `{"type": "update", "device_type": "dds"\|"dac"\|"ttl", "device_name": ..., "changes": {...}}` | Device Control GUI | `{"status": "ok", "version": N}` — the delta (plus a linked DDS `v_pd` ↔ DAC mirror) is merged into the file in one atomic write, the version bumped per delta, and a `state_update` pushed to all GUIs over UDP |
+| `{"type": "update_batch", "updates": [...], "origin": ...}` | monitor write-back after ops | `{"status": "ok", "version": N, "first_version": M}` — all land or none |
+| `{"type": "get_state"}` | GUI on start / resync | `{"status": "ok", "version": N, "config": {...}, "composite_state": ..., "trust": ..., "run_pending": ..., "runner": ...}` |
+| `{"type": "get_version"}` | monitor experiment, each loop (no composites) | `{"status": "ok", "version": N}` |
+| `{"type": "poll"}` | monitor experiment, each loop | version + queued ops + `registered` (a monitor re-registers if the server lost its table) |
+| `{"type": "register_ops", ...}` / `op` / `op_done` / `op_status` | monitor / GUI | composite ops, see the Composite tab below |
+| `{"type": "busy", "seconds": s}` | monitor | ops just run keep the timeline busy for `s`: queued ops do not expire meanwhile |
+| `{"type": "replace_state", "config": ..., "run_id": ...}` | an experiment's `end()` | end-of-run state; state trusted again |
+| `{"type": "abort_state", "config": ..., "run_id": ..., "cause": ..., "trusted": bool, "caveat": ...}` | `scan()`'s exception handler | an aborted run's state from the kernel; trusted only if `trusted` |
+| `{"type": "run_pending", "run_id": ..., "expt": ..., "token": ...}` | an experiment's `finish_prepare` | the run fence |
+| `{"type": "run_withdrawn", "token": ...}` / `{"type": "clear_run_pending", "token": ..., "operator": ...}` | the run's exit handler / GUI "Clear fence…" | lifts that fence only |
+| `{"type": "trust_ack", "operator": ...}` | GUI "Trust state…" | state marked trusted by a person |
+| `{"type": "reset_state", "operator": ..., "client": ...}` | GUI "Reset state…" | `{"status": "ok", "reset": {...}}` — the reset experiment is launched; refused while a run fence is up or a reset runs |
+| `{"type": "get_journal", "n": N}` / `"since": "run_end"` | GUI changes window / pre-run stamp | journal records |
+| `run_scene` / `cancel_scene` / `arm_watchdog` / `extend_watchdog` / `disarm_watchdog` | GUI | scenes and watchdogs, run by the server |
+
+UDP pushes: `state_update` (one channel), `op_result`, `state_reset` (an
+end-of-run state replaced the file: resync), `trust`, `run_pending`, `scene`
+(progress), `watchdog` (armed / warning / fired), `busy`, `reset_run` (a
+reset started / reported its end state / ended).
 
 Errors come back as `{"status": "error", "msg": "..."}`.  The version starts at
 the server's start time in epoch seconds, so a restarted server always hands
@@ -381,25 +518,33 @@ out versions higher than any a client still holds.
 
 `MonitorClient` (`waxx/util/comms_server/comm_client.py`) wraps these:
 `check_status()`, `get_status()`, `send_reset()`, `send_stop()`, `send_end()`,
-`send_ready()`, `send_update(...)`, `get_state()`.
+`send_ready()`, `send_update(...)`, `get_state()`, `send_op(...)`,
+`replace_state(...)`, `announce_run(...)`, `get_journal(...)`, `request(obj)`.
+
+**The ops journal.**  The server appends every op (submitted, refused,
+finished -- with argument values, operator and client), every channel update
+(with its origin), run starts and ends, trust changes, monitor state changes,
+scenes and watchdogs to `LOG_DIR/ops_journal/ops_journal_YYYY-MM-DD.jsonl`,
+one JSON object per line, never rewritten.  The Device Control GUI's
+**Changes → Server journal** shows it.
 
 ```python
 # In the Monitor background experiment (kexp/experiments/tools/monitor.py -> Monitor.monitor_loop)
 @kernel
 def monitor_loop(self):
-    self.signal_ready()                       # "monitor ready"
+    self.signal_ready()                       # "monitor ready" (+ op registration)
     while True:
-        keys_changed = self.sync_change_list()   # RPC -> detect_changes()
-        if keys_changed:                       # schema changed: ask for a restart
+        self.core.wait_until_mu(now_mu())
+        flags = self.sync_change_list()       # RPC poll_changes(): one int when idle
+        self.core.break_realtime()
+        if flags & FLAG_SCHEMA:               # schema changed: ask for a restart
             self.signal_end()
             break
-        self.apply_updates()
-        delay(100.e-3)                        # Check every 100 ms
-
-# In user experiment's end() method (waxa Scribe)
-def end(self, expt_filepath):
-    self.monitor.update_device_states()       # write the hardware's state to the JSON
-    self.monitor.signal_end()                 # "run complete" -> server starts the monitor
+        if flags & FLAG_CHANNELS:
+            self.apply_updates()
+        if flags & FLAG_OPS:
+            self.apply_ops()                  # waits until they have played out
+        delay(T_MONITOR_UPDATE_INTERVAL)      # 100 ms
 ```
 
 ### Server Status, Reset and Stop
@@ -525,6 +670,282 @@ remembered per device across GUI restarts (`QSettings`, org `waxx`, app
 
 ---
 
+## The Composite tab (added 2026-09-25, extended 2026-09-26)
+
+The last tab of the Device Control GUI drives *composite devices*: things
+whose simplest action touches several channels.  "Raman on" is two AO
+frequencies, their RF switches, the switch AO, a shutter and the OPX hand-off
+line; the tab does it in one click by running the same class methods an
+experiment runs (`expt.raman.init(...)`, `expt.outer_coil.ramp_supply(...)`,
+`expt.tweezer.awg_init()`...) inside the monitor experiment.
+
+**Status: offline-tested only.** Unit and offscreen-GUI tests, plus an offline
+compile of the monitor with every op (below).  None of it has run on the
+hardware yet: the first session on kong should start with **Ping**, then one
+device at a time.
+
+Not on the cards, on purpose: the Precilaser (lightsheet) and ALS (tweezer)
+lasers -- too dangerous to drive from a card -- and the Rydberg siglents.
+The cards switch and servo the AOs downstream of them only.
+
+### Above every tab: the strip
+
+* **Hazard chips** for every device that says it is dangerous to leave like
+  this (today: a coil above 1 A, or a coil the Keysight measures current in
+  while the file says it is open), with how long this GUI has seen it.
+  Click one to show its card.
+* **Make safe…** lists each hazardous device's safe op with its values
+  (coils: *Off (ramp down)*); the ticked ones are sent.
+* Banners: monitor not running (**Start monitor**), device state
+  **untrusted** (**Reset state…**, **Trust state…**), a run starting or in progress (from the
+  run fence and liveOD's read-only `POLL`: run id, experiment, shot n/N),
+  interlock tripped or magnets disabled (read-only), a watchdog about to act,
+  hardware busy (a long ramp still playing out).
+
+### The connection bar (added 2026-09-26)
+
+Under the Composite tab's header, one pill per host-side connection the
+monitor holds, coloured like liveOD's camera buttons: **grey** not connected,
+**purple** connecting, **green** connected, **red** failed.  The detail
+text beside it says why (the tones loaded, "released for run 83120
+(hf_tweezer_bec)", the driver's error); the tooltip has the rest.  Click a
+grey or red pill to connect; click a green one to disconnect (asked first).
+
+Today there is one: the **Tweezer AWG** (`MONITOR_CONNECTIONS` in
+`kexp/config/composite_devices.py`; the framework is
+`waxx/util/device_state/connections.py`).  What the monitor does with it:
+
+* **Monitor start:** opens it on the first poll after its loop is running,
+  provided the server says no run is starting (`awg_init`, 4 s in-use wait;
+  its DDS reset leaves no tones, so this puts no RF on the AOD).
+  **Apply traps** on the Tweezer card loads tones.
+* **A run announces itself** (`finish_prepare`): the monitor closes the AWG
+  on its next poll, while the run is still compiling -- the run opens the
+  card itself in `init_kernel`, right after it takes the core.  If the run
+  exits without taking the core, the monitor opens it again.
+* **The monitor exits** -- interrupted by a run, stopped, restarted: the
+  monitor experiment's `run()` closes it in a `finally` (bounded: the close
+  gives up after 5 s and says which driver step stuck).  On a stop or
+  restart the server first asks a monitor that holds a connection to leave
+  its loop and exit on its own (up to 10 s), and kills it only if it does not.
+* A failed connect is not retried by itself; a close that did not finish
+  blocks reconnecting in that monitor process (restart the monitor).
+
+To add another device: a `Connection(key, label, connect, close,
+is_connected, detail, ...)` in `MONITOR_CONNECTIONS`.  `close` must never
+hang; `connect` stalls the monitor loop while it runs, so it must give up
+after a few seconds.
+
+### Measured values (telemetry)
+
+Cards show measured values as **dashed** chips next to the setpoints, never
+in place of them: the Keysight supplies' output current and output enable
+(500 A at .78 = outer coil, 170 A at .77 = inner coil) and the interlock
+state.  Orange = more than the tolerance from the commanded current; `--` =
+no reading younger than 5 s.  The providers
+(`kexp/util/guis/device_state_gui/telemetry_providers.py`) each bind exactly
+one read call -- `get_snapshot` (Keysight, interlock), `POLL` (liveOD) -- and
+the hub (`waxx/util/device_state/telemetry.py`) polls them only while the
+window is visible.  No laser is read.
+
+### Cards
+
+* Grouped (**Probe light · Rydberg · Traps · Coils & fields · Cooling ·
+  Scenes**): a group's cards always sit together, groups are laid out in
+  balanced columns.  Every card (and Scenes) **starts collapsed** to its
+  header -- title, state pill, and for the coils the measured current; click
+  the title to open it; **Expand all / Collapse all** in the header.  Opening
+  or collapsing a card never moves a group to another column: the
+  arrangement is pinned and only re-solved when the width changes by more
+  than 40 px (a scrollbar appearing does not count) or a search hides groups.
+  The shared search bar (Ctrl+F) filters cards by title, group, op and field
+  names.
+* A field you have edited is **filled orange** and is not overwritten by
+  incoming state; it stays so until an op that sends it *succeeds* (a failed
+  op leaves it orange).  **Esc** reverts it to the hardware value.  The mouse
+  wheel only changes a field that has focus -- scrolling never edits a value.
+  Orange/red *borders* are soft/hard limit findings.  Hovering an op button
+  outlines the fields it sends.
+* Refusals are shown on the card (footer and under the field), not in a
+  pop-up.  Confirmations name the action and its values ("Ramp to I (Current
+  120.00 A, …)").  The footer counts a pending op's seconds, and shows ops
+  sent by other GUIs, scenes and watchdogs ("from ada @ pc2 · watchdog").
+* The main On/Off button matching the state is lit.
+* Right-click any op button: **Copy as experiment code** (the op with the
+  card's values as literals, `self.` for `expt.`).  **⋯ → Copy 'adopt as
+  ExptParams default' diff**: the `expt_params.py` lines the card's fields
+  mirror, as a diff in the lab convention (old line commented out, new one
+  tagged) -- on the clipboard only, nothing is written.
+* The header has an **operator** field: your name goes with every op into the
+  journal and to other GUIs.
+
+### Watchdogs
+
+A device with `max_on_s` (the coils: 30 min) shows a watchdog line.  **Arm
+watchdog** hands it to the monitor server: at the deadline every GUI is
+warned; `WATCHDOG_GRACE_S` (2 min) later, without **Keep on**, the server
+sends the device's safe op itself -- whether or not any GUI is open.  The
+safe op is armed with no measurement in it (`Arg.replay`): a measured current
+would be stale by then, so the ramp starts from the DAC value.  Arming is
+explicit; nothing arms itself.
+
+### Scenes
+
+The **Scenes** card runs several ops in order on the monitor server, each
+waiting for the previous result: *Outer coil: hold a field, then ramp down*,
+*MOT: on for a while, then off*, *All probe and cooling light off*.  A
+scene's cleanup (`finally_`) always runs -- when the steps finish, fail or
+are cancelled, and after the GUI closes.  Every step is checked as if its
+card had sent it before the scene starts.  Definitions:
+`COMPOSITE_SCENES` in `kexp/config/composite_devices.py`; a scene must have a
+cleanup or say in `leaves_on` what it leaves on.
+
+### How an op travels
+
+```
+GUI click ──op──▶ monitor server ──poll (10 Hz)──▶ monitor experiment
+  checks,         OpQueue: needs READY +          runs the op's kernel (and host
+  confirms        a registered, same-signature    step), snapshots every channel,
+                  op; expires after 3 s           writes the changed ones back
+GUI footer ◀──op_result (UDP)── server ◀──op_done── monitor
+```
+
+* **Definitions** live in `kexp/config/composite_devices.py` (the K-machine
+  devices) and use the vocabulary in `waxx/util/device_state/composite.py`.
+  The monitor experiment compiles one kernel per op at start
+  (`Monitor.init_composites`), and registers the op table with the server.
+* **Signatures.** Every op has a hash of its code, arguments and host step.
+  The GUI sends it with each request; the server refuses an op whose signature
+  differs from the one the *running* monitor registered.  So after editing a
+  definition, restart the monitor: until then, ops whose code changed are
+  refused (the header says so), and nothing runs code the GUI did not mean.
+* **Queue.** Ops are accepted only while the monitor is READY and no run is
+  announced.  One not taken within 3 s fails as *expired* (while the monitor
+  reports itself busy playing out a ramp, the clock waits), so an op queued
+  just as an experiment kicked the monitor off the core device can never fire
+  minutes later.  A retried request (same request id) is not queued twice.
+  If the monitor stops after taking an op but before reporting it, the result
+  says *lost: it may or may not have run*.  *Done* means the op's events have
+  played out, not just been scheduled.
+* **Limits.** Hard limits (e.g. coil current, DAC setpoints) are refused by the
+  GUI and re-checked by the monitor before running.  Soft limits and device
+  checks (a beat-lock offset below the minimum, trap amplitudes summing past
+  1, ramping a coil with its PID on) are shown under the field and asked about
+  on send.  Dangerous ops (**Snap off**) are red and always confirmed.
+* **Failures don't kill the monitor.** Each op runs inside `try/except`: an
+  RTIO underflow, a `ValueError` from the device code, or a failed host step
+  is reported in the card's footer (and the Changes log) and the monitor
+  carries on.  An underflow part-way through means the hardware may be only
+  partly set, and the message says so.
+* **Truthful state.** Cards read everything (lamps, state pill, field values)
+  from the device-state JSON, so they show the hardware whoever set it.  After
+  ops the monitor snapshots its cached channel state and writes back only the
+  channels that changed (`update_batch`), so the DDS/DAC/TTL tabs follow too.
+  The write-back is folded into the monitor's own copy of the file only
+  *after* the server accepts it; one that is refused is retried every 2 s,
+  and dropped for a channel someone changes meanwhile (their value wins).
+  (Folding first, as the first version did, meant a refused write-back made
+  the next file read put the *old* values back on the hardware.)  Ops that
+  pulse a TTL set it low explicitly afterwards (`TTL_OUT.pulse` does not
+  update the cached level), so the write-back describes the line as it is.
+  The monitor seeds its kernel channel cache from the JSON at start
+  (`Monitor.sync_cache_from_state_file`), instead of the `_id`-file defaults.
+  Side effect, deliberately kept: the per-channel updates, which rewrite
+  frequency and amplitude together, rewrite the file's values rather than the
+  defaults.
+* **↺** fills a field with its default (it does not send).  **Enter** in a
+  field sends that row's first op.  Rarely used ops are behind each card's
+  **⋯**; a card's left stripe takes the colour of its state (red = hazard).
+* **Layout.** Groups sit in balanced columns that follow the window width
+  (`waxx/util/guis/card_layout.py`): the number of columns and which group
+  goes in which column are solved for the shortest, most even layout that
+  keeps the definition order, and the arrangement holds while you resize
+  unless a different one is clearly better.
+
+### What each device does
+
+| Device | Main controls | Notes |
+|---|---|---|
+| Imaging beam | On (beat ref on, detuning + power set, PID AO on, axis shutter, 10 ms, switch AO) / Off (switch AO off, both shutters closed) | Axis x = Andor/APD, xy = xy Basler; ↺ on Power = that camera's `amp_imaging` for the chosen imaging type.  Detuning refused below the beat lock's minimum offset.  The imaging PID clear/override TTLs (86/87) are not offered: `ttl_id` says they no longer do anything. |
+| Raman beams | On (hand-off TTL low, `raman.init(f, p)`, shutter, 3 ms, switch) / Off (switch, shutter, both AOs off); Set f/p keeps each AO's on/off state | Warns when the 150 MHz AO would sit > 10 MHz from centre: `RAMAN_AO_WINDOW` is the span used so far, **not a measured AOM bandwidth**. |
+| Lightsheet | On (setpoint, RF switch, integrator hold released) / Off (`lightsheet.off()`); setpoint Set / Ramp; painting | PID integrator hold (ttl 12) toggle, Clear integrator pulse. |
+| Tweezer | On (`tweezer.on`, painting at the field value, 1 ms, PID1 setpoint) / Off; PID1 and PID2 setpoints (Set / Ramp); High (PID1) / Low (PID2) servo; AWG trap table | The AWG connection itself is on the connection bar (see above); **Apply traps** rewrites the tones on it and zeroes removed ones, then triggers.  AOD RF switch (ttl 13) and PID1 integrator hold (ttl 11) toggles. |
+| Rydberg 405 | On (shutter, 3 ms, switch AO) / Off; PID setpoint (DAC + PID clear pulse); switch AO amplitude | The intensity-PID clear line (ttl 56) is shared with the 980: clearing one clears both. |
+| Rydberg 980 | On / Off (switch TTL); PID setpoint | Same shared clear line. |
+| Outer coil | Ramp to I (closes the IGBT from 0 A if open) / **Off (ramp down)**; PID on (holds the present current) / PID off; More: Discharge, Snap off (red) | Off = stop PID if on (as `reset_coils`), ramp to 0 A over the ramp time, IGBT open, discharge.  It does not call `igbt_magnet.off()`, which first ramps to `i_pid`.  **PID on** is refused (GUI *and* kernel) when the PID is already on, and when the overhead (`slope_overhead_per_i_transducer` × I) would take the supply past what its DAC can set (7 V ≈ 356 A, i.e. above ~254 A) -- the DAC would write 0 V instead.  **PID off** is refused when the PID is off (it would set the supply to a stale PID setpoint).  Measured current chip from the 500 A Keysight. |
+| Inner coil | Same, no PID controls; More: H-bridge Helmholtz / anti-Helmholtz (refused while the coil is on) | 17 A/V supply calibration (`kexp.calibrations.magnets`).  Measured current from the 170 A Keysight. |
+| Shim coils | x/y/z control voltages (Set), presets MOT / GM / OP (ExptParams) and Zero; ⋯: z polarity normal / flipped (refused unless the z shim is at 0 V) | Asks above 3.5 V. |
+| MOT | On = `load_2D_mot(0)` + `mot(0, i_supply=I)` (params' detunings and shims, inner coil switched on at I as every sequence does) / **Off** = 3D + 2D beams and push off, 2D coil current 0 V, inner coil **ramped** down | On is refused with the inner coil's PID on, the H-bridge in Helmholtz, or the coil more than 5 A above I (ramp it down first).  I is limited below 100 A: Cooling's "use the default" sentinel is 100. |
+| D1 gray molasses | On (both D1 AOs to their detunings in Γ, VVAs set explicitly, switched on) / Off; Set keeps the switch state | Asks outside 0–15 Γ.  The VVA fields are not linked for "adopt as default": `v_pd_d1_*_gm` are derived from the power fractions. |
+
+When the device state is **untrusted**, the coils' Ramp to I and Off send the
+Keysight's measured current (`i_meas`) and the ramp starts there, not at the
+file's value; with no reading younger than 5 s they are refused (Snap off
+still works).  With the PID on, the measurement is not used (the supply then
+carries the PID overhead the coil does not).
+
+### Hazards to know
+
+* **The AWG.** The monitor holds the card while it runs (connection bar).
+  It lets go when a run announces itself; a run that does not announce
+  (monitor server unreachable from its PC) gets the card when the monitor
+  exits, its `awg_init` waiting up to 30 s while the card is "in use".
+  Notebooks that open `spcm.Card` directly find it in use while the monitor
+  runs -- disconnect it on the bar first.  Stopping the *monitor server*
+  from the Server Dashboard (or closing the dashboard) still kills the
+  monitor with the server: the connection is dropped, not closed, and the
+  card is not stopped.  Who holds the card is on the netbox status page,
+  <http://192.168.1.83/status_page.php> ("used by <ip>", `0.0.0.0` = free);
+  the "in use" error quotes it.
+* **Coils left on for the next experiment.** An experiment's `init_kernel`
+  turns the coils off with `off()`, starting from its own cached current (0 A)
+  rather than the real one, i.e. it steps the supply setpoint to zero.  That
+  is how a coil left on from the DAC tab has always been handled, too.  Ramp
+  coils down from the tab (or **Make safe**) before submitting; the pre-run
+  check prints a warning when one is on.
+* An op and a DDS/DAC/TTL-tab edit to the **same channel** within the same
+  ~100 ms: whichever reaches the server last wins in the JSON, and the monitor
+  follows the JSON.
+* A **watchdog firing while the state is untrusted** ramps from the DAC value
+  in the file (it carries no measurement), which may not be what flows.
+* A run killed hard (task manager, a closed console) after announcing itself
+  but before taking the core fences composite ops until **Clear fence…** or
+  120 s (the banner says which run).  Any other death withdraws at exit.
+
+### Judgement calls (no measurement behind them)
+
+`kexp/config/composite_devices.py` names each; change freely:
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `I_OUTER_WARN` / `I_INNER_WARN` | 200 A / 110 A | ask above (a little above the standard sequences' largest currents) |
+| `RAMAN_AO_WINDOW` | ±10 MHz | 150+ AO deviation that asks; the span used so far, not an AOM bandwidth |
+| `I_MOT_MAX` / `I_MOT_WARN` | 70 A / 40 A | MOT coil current hard limit (below Cooling's 100 sentinel) / ask above |
+| `V_SHIM_WARN` | 3.5 V | shim control voltage that asks |
+| `DETUNE_D1_WARN` / `DETUNE_D1_MAX` | 0–15 Γ / ±30 Γ | D1 detuning window that asks / typo guard |
+| `COIL_MAX_ON_S` | 30 min | coil on-time before GUIs warn and an armed watchdog acts |
+| `I_OUTER_MEASURED_TOL` / `I_INNER_MEASURED_TOL` | 5 A / 2 A | measured vs commanded current before the chip turns orange |
+| `I_COIL_ON` | 1 A | a coil counts as on (hazard) above this |
+| `WATCHDOG_GRACE_S` (waxx) | 2 min | warning → the watchdog sends the safe op |
+
+### Adding a device or an op
+
+1. Add a `CompositeDevice` (or an `Op` / field / layout row) in
+   `kexp/config/composite_devices.py`.  Op code is ARTIQ kernel code run on
+   `expt`; the fields it sends appear as `{name}` placeholders.  Only `expt`,
+   the placeholders and ARTIQ builtins (`delay`, `now_mu`, `int`...) are in
+   scope, so constants go in as literals.
+2. Run `pytest k-exp/tests/test_composite_devices.py k-exp/tests/test_monitor_compiles.py`.
+   The second one compiles the monitor with every op, offline (~5 s, no core
+   connection).  A typo in op code fails here instead of when the monitor
+   starts on kong.
+3. Restart the monitor and the GUI.  Try it with **Ping** first, then the op.
+
+For a single channel (a PID enable line), use a `ChannelToggle`: it goes
+through the ordinary channel path, like the TTL tab.
+
+---
+
 ## DAC-Controlled DDS Power (`v_pd`)
 
 Some DDS channels use a DAC channel for power control via a voltage-variable attenuator (VVA) or power servo (`v_pd` parameter). In the codebase, this is handled by the DDS wrapper class storing a reference to a DAC channel: 
@@ -535,12 +956,13 @@ self.imaging = self.dds_assign(1, 2, ..., dac_ch_vpd=self.dac.imaging_vpd)
 ```
 
 The state-file generator records this link as `dac_ch_key` in the DDS entry,
-and the server keeps the two sides in sync (`MonitorUDPServer._propagate_linked_vpd`):
-an `update` that changes a DDS `v_pd` is also written to the linked DAC entry's
-`voltage`, and a DAC `voltage` change is written back to every DDS whose
-`dac_ch_key` is that DAC — each as its own version bump and UDP push, so the
-DDS and DAC tabs of every open GUI agree.  `force_update_counter` bumps
-propagate the same way so the linked pair is force-updated together.
+and the server keeps the two sides in sync (`MonitorUDPServer._linked`, applied
+in the same atomic write as the delta that implies it): an `update` that
+changes a DDS `v_pd` is also written to the linked DAC entry's `voltage`, and
+a DAC `voltage` change is written back to every DDS whose `dac_ch_key` is that
+DAC — each as its own version bump and UDP push, so the DDS and DAC tabs of
+every open GUI agree.  `force_update_counter` bumps propagate the same way so
+the linked pair is force-updated together.
 
 The monitor then sends both writes to the hardware (`set_dds(v_pd=...)` and
 `dac.set(v)`), which land on the same channel with the same value, so this is
@@ -576,9 +998,10 @@ harmless.
 | Component | Role |
 |-----------|------|
 | **Monitor** | Background experiment that detects JSON changes (version-gated file read) and applies them to hardware |
-| **JSON Config** | Stores current device states; written by the Monitor Server (and `end()`), read by the Monitor |
+| **JSON Config** | Stores current device states and whether they are trusted; written only by the Monitor Server, read by the Monitor |
 | **Pre-compiled Kernels** | Enable fast hardware updates without string parsing at runtime |
 | **`_id` Files** | Define device keys that must match JSON keys; the monitor reconciles the file on start |
-| **`end()` method** | Updates JSON with actual hardware state after experiment, sends `run complete` |
-| **Monitor Server** | Sole JSON writer; manages Monitor lifecycle (READY / LOADING / NOT_READY + sub_state); TCP commands + UDP pushes |
-| **Device Control GUI** | User interface; applies on Enter (or instant apply), TTL toggle/pulse mode, talks only to the server |
+| **`end()` method** | Sends the run's end state to the server (`replace_state`: trusted again), sends `run complete` |
+| **Monitor Server** | Sole JSON writer; manages Monitor lifecycle (READY / LOADING / NOT_READY + sub_state); trust, run fence, ops journal, scenes and watchdogs; TCP commands + UDP pushes |
+| **Device Control GUI** | User interface; applies on Enter (or instant apply), TTL toggle/pulse mode, talks only to the server; the strip above every tab shows hazards, trust, runs, interlock |
+| **Composite tab** | Multi-channel devices (imaging, Raman, Rydberg AOs, lightsheet, tweezer/AWG, coils, shims, MOT, D1 GM) as named ops the monitor runs, plus scenes; definitions in `kexp/config/composite_devices.py` |

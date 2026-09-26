@@ -4,7 +4,7 @@ Setting up a new lab PC so it can run experiments, servers, and analysis. The ge
 
 ## 1. Get the code
 
-Everything is one `uv` workspace: `k-exp`, `wax` (which contains `waxa` and `waxx`), `k-amo`, etc., cloned side-by-side into a single folder. That folder is your **`%code%` directory**. Clone the repos from [ucsb-amo](https://github.com/ucsb-amo) into it.
+Everything is one `uv` workspace: `k-exp`, `wax` (which contains `waxa` and `waxx`), `k-amo`, etc., cloned side-by-side into a single folder. That folder is your **`%code%` directory**. First clone [code](https://github.com/ucsb-amo/code.git) into the empty folder itself -- it holds the workspace's `pyproject.toml`/`uv.lock`, VS Code settings and Claude Code setup -- then clone the repos from [ucsb-amo](https://github.com/ucsb-amo) into it.
 
 ## 2. Install `uv` and build the environment
 
@@ -15,7 +15,7 @@ uv venv --python 3.13
 uv sync
 ```
 
-`uv sync` installs all workspace members as editable packages, so `import kexp`, `import waxa`, `import waxx` work from anywhere. If you're rebuilding from a saved snapshot instead, see [Restoring the code environment from a backup](https://github.com/ucsb-amo/k-exp/wiki/Restoring-the-code-environment-from-a-backup).
+`uv sync` installs all workspace members as editable packages, so `import kexp`, `import waxa`, `import waxx` work from anywhere. To update it later (pull the `code` repo, then `uv sync`), add a package, or fix a broken venv, see [Syncing / restoring the code environment](https://github.com/ucsb-amo/k-exp/wiki/Restoring-the-code-environment-from-a-backup).
 
 ## 3. Set the environment variables
 
