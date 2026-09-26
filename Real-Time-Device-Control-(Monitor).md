@@ -705,36 +705,53 @@ The cards switch and servo the AOs downstream of them only.
 ### The connection bar (added 2026-09-26)
 
 Under the Composite tab's header, one pill per host-side connection the
-monitor holds, coloured like liveOD's camera buttons: **grey** not connected,
-**purple** connecting, **green** connected, **red** failed.  The detail
-text beside it says why (the tones loaded, "released for run 83120
-(hf_tweezer_bec)", the driver's error); the tooltip has the rest.  Click a
-grey or red pill to connect; click a green one to disconnect (asked first).
+**monitor server** holds between runs, coloured like liveOD's camera buttons:
+**grey** not connected, **purple** connecting, **green** connected, **red**
+failed.  The detail text beside it says why (the tones loaded, "released for
+run 83120 (hf_tweezer_bec), which opens it itself", the driver's error); the
+tooltip has the rest.  Click a grey or red pill to connect; click a green one
+to disconnect (asked first).  It works with the monitor experiment stopped.
 
-Today there is one: the **Tweezer AWG** (`MONITOR_CONNECTIONS` in
-`kexp/config/composite_devices.py`; the framework is
-`waxx/util/device_state/connections.py`).  What the monitor does with it:
+Today there is one: the **Tweezer AWG** (`kexp/config/monitor_connections.py`;
+the framework is `waxx/util/device_state/connections.py`, the driver
+`waxx/control/tweezer/awg_agent_driver.py`).  The monitor *experiment* never
+touches the card; the server does:
 
-* **Monitor start:** opens it on the first poll after its loop is running,
-  provided the server says no run is starting (`awg_init`, 4 s in-use wait;
-  its DDS reset leaves no tones, so this puts no RF on the AOD).
-  **Apply traps** on the Tweezer card loads tones.
-* **A run announces itself** (`finish_prepare`): the monitor closes the AWG
-  on its next poll, while the run is still compiling -- the run opens the
-  card itself in `init_kernel`, right after it takes the core.  If the run
-  exits without taking the core, the monitor opens it again.
-* **The monitor exits** -- interrupted by a run, stopped, restarted: the
-  monitor experiment's `run()` closes it in a `finally` (bounded: the close
-  gives up after 5 s and says which driver step stuck).  On a stop or
-  restart the server first asks a monitor that holds a connection to leave
-  its loop and exit on its own (up to 10 s), and kills it only if it does not.
-* A failed connect is not retried by itself; a close that did not finish
-  blocks reconnecting in that monitor process (restart the monitor).
+* **Opens it** when the monitor is running -- proof that no run has the core
+  (`awg_init`, up to 10 s wait while someone else holds the card; its DDS
+  reset leaves no tones, so this puts no RF on the AOD).  Not when the server
+  starts: a run may be in progress.  **Apply traps** on the Tweezer card
+  writes tones through the server, then the op pulses the AWG trigger.
+* **A run announces itself** (`finish_prepare`): the server closes the AWG
+  *before it replies* (at most 3.5 s), so the card is free by the time the
+  run's `finish_prepare` returns; the run opens it in `init_kernel`.  A run
+  that does not announce itself (server unreachable from its PC) is noticed
+  when it interrupts the monitor, and the card is closed then; the run's
+  `awg_init` retries while the card is in use.
+* **After a run** the card stays released until the monitor runs again (a
+  run loop's next run would otherwise take it straight back); a GUI may
+  connect it once the run has ended.  A run that exits without taking the
+  core gives it back at once.
+* **A monitor restart without a run** (the restart button, a schema change)
+  changes nothing: the AWG stays open with its tones.
+* **Each connection session runs in its own agent process**
+  (`waxx/util/device_state/connection_agent.py`), started outside the
+  server's process tree.  If a close does not finish in 3 s the agent is
+  killed (the connection is dropped, the card not stopped -- the next opener
+  resets it) and a fresh one is used next time.  If the server goes away --
+  closed, crashed, or killed by the dashboard with `taskkill /T` -- the agent
+  sees its pipe close, closes the card (bounded) and exits.
+* A failed connect is not retried by itself: the next time the monitor starts,
+  or a click on the pill, tries again.
 
-To add another device: a `Connection(key, label, connect, close,
-is_connected, detail, ...)` in `MONITOR_CONNECTIONS`.  `close` must never
-hang; `connect` stalls the monitor loop while it runs, so it must give up
-after a few seconds.
+To add another device: a `Connection(key, label, driver="module:factory",
+driver_kwargs={...})` in `MONITOR_CONNECTIONS`.  The driver object (built in
+the agent) needs `open()`, `close() -> bool`, `is_open()`, `detail()`, and a
+`COMMANDS` tuple naming anything else the server may call.
+
+The software trigger (`force_trigger`, which would let the server apply tones
+without the monitor) is unverified on this card:
+`kexp/experiments/tools/awg_force_trigger_check.py` checks it by hand.
 
 ### Measured values (telemetry)
 
@@ -869,7 +886,7 @@ GUI footer ◀──op_result (UDP)── server ◀──op_done── monitor
 | Imaging beam | On (beat ref on, detuning + power set, PID AO on, axis shutter, 10 ms, switch AO) / Off (switch AO off, both shutters closed) | Axis x = Andor/APD, xy = xy Basler; ↺ on Power = that camera's `amp_imaging` for the chosen imaging type.  Detuning refused below the beat lock's minimum offset.  The imaging PID clear/override TTLs (86/87) are not offered: `ttl_id` says they no longer do anything. |
 | Raman beams | On (hand-off TTL low, `raman.init(f, p)`, shutter, 3 ms, switch) / Off (switch, shutter, both AOs off); Set f/p keeps each AO's on/off state | Warns when the 150 MHz AO would sit > 10 MHz from centre: `RAMAN_AO_WINDOW` is the span used so far, **not a measured AOM bandwidth**. |
 | Lightsheet | On (setpoint, RF switch, integrator hold released) / Off (`lightsheet.off()`); setpoint Set / Ramp; painting | PID integrator hold (ttl 12) toggle, Clear integrator pulse. |
-| Tweezer | On (`tweezer.on`, painting at the field value, 1 ms, PID1 setpoint) / Off; PID1 and PID2 setpoints (Set / Ramp); High (PID1) / Low (PID2) servo; AWG trap table | The AWG connection itself is on the connection bar (see above); **Apply traps** rewrites the tones on it and zeroes removed ones, then triggers.  AOD RF switch (ttl 13) and PID1 integrator hold (ttl 11) toggles. |
+| Tweezer | On (`tweezer.on`, painting at the field value, 1 ms, PID1 setpoint) / Off; PID1 and PID2 setpoints (Set / Ramp); High (PID1) / Low (PID2) servo; AWG trap table | The AWG connection is the monitor server's (connection bar, above); **Apply traps** has the server rewrite the tones (removed ones zeroed), then the op triggers them.  AOD RF switch (ttl 13) and PID1 integrator hold (ttl 11) toggles. |
 | Rydberg 405 | On (shutter, 3 ms, switch AO) / Off; PID setpoint (DAC + PID clear pulse); switch AO amplitude | The intensity-PID clear line (ttl 56) is shared with the 980: clearing one clears both. |
 | Rydberg 980 | On / Off (switch TTL); PID setpoint | Same shared clear line. |
 | Outer coil | Ramp to I (closes the IGBT from 0 A if open) / **Off (ramp down)**; PID on (holds the present current) / PID off; More: Discharge, Snap off (red) | Off = stop PID if on (as `reset_coils`), ramp to 0 A over the ramp time, IGBT open, discharge.  It does not call `igbt_magnet.off()`, which first ramps to `i_pid`.  **PID on** is refused (GUI *and* kernel) when the PID is already on, and when the overhead (`slope_overhead_per_i_transducer` × I) would take the supply past what its DAC can set (7 V ≈ 356 A, i.e. above ~254 A) -- the DAC would write 0 V instead.  **PID off** is refused when the PID is off (it would set the supply to a stale PID setpoint).  Measured current chip from the 500 A Keysight. |
@@ -886,17 +903,12 @@ carries the PID overhead the coil does not).
 
 ### Hazards to know
 
-* **The AWG.** The monitor holds the card while it runs (connection bar).
-  It lets go when a run announces itself; a run that does not announce
-  (monitor server unreachable from its PC) gets the card when the monitor
-  exits, its `awg_init` waiting up to 30 s while the card is "in use".
-  Notebooks that open `spcm.Card` directly find it in use while the monitor
-  runs -- disconnect it on the bar first.  Stopping the *monitor server*
-  from the Server Dashboard (or closing the dashboard) still kills the
-  monitor with the server: the connection is dropped, not closed, and the
-  card is not stopped.  Who holds the card is on the netbox status page,
-  <http://192.168.1.83/status_page.php> ("used by <ip>", `0.0.0.0` = free);
-  the "in use" error quotes it.
+* **The AWG.** The monitor server holds the card between runs (connection
+  bar) and lets go when a run announces itself or takes the core.  Notebooks
+  that open `spcm.Card` directly find it in use (held by kong) whenever the
+  pill is green -- disconnect it on the bar first.  Who holds the card is on
+  the netbox status page, <http://192.168.1.83/status_page.php> ("used by
+  <ip>", `0.0.0.0` = free); the "in use" error quotes it.
 * **Coils left on for the next experiment.** An experiment's `init_kernel`
   turns the coils off with `off()`, starting from its own cached current (0 A)
   rather than the real one, i.e. it steps the supply setpoint to zero.  That
