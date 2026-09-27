@@ -378,8 +378,11 @@ the journal with your name).  Coil ramps from the Composite tab start from
 the Keysight's *measured* current while the state is untrusted, and are
 refused if there is no fresh reading.
 
-**Reset state…** on the same banner puts the hardware in a known state
-instead of vouching for it.  Restarting the monitor would not do that, because
+**Run MOT Observe** on the same banner (also in the status row next to
+**Start monitor**, usable any time) puts the hardware in a known state
+instead of vouching for it.  The banner itself only says the state is
+untrusted; hover it for why.  The button takes its name from the title that
+opens the experiment's docstring ("MOT Observe: ..."), so waxx never names it.  Restarting the monitor would not do that, because
 the monitor writes nothing to the hardware when it starts.  The server runs
 `kexp/experiments/tools/mot_observe.py` itself, via `%kpy% & ar`, the way it
 launches the monitor (`RESET_STATE_EXPT_PATH` in `kexp/config/ip.py`;
@@ -503,7 +506,7 @@ Structured JSON requests (the message starts with `{`):
 | `{"type": "run_pending", "run_id": ..., "expt": ..., "token": ...}` | an experiment's `finish_prepare` | the run fence |
 | `{"type": "run_withdrawn", "token": ...}` / `{"type": "clear_run_pending", "token": ..., "operator": ...}` | the run's exit handler / GUI "Clear fence…" | lifts that fence only |
 | `{"type": "trust_ack", "operator": ...}` | GUI "Trust state…" | state marked trusted by a person |
-| `{"type": "reset_state", "operator": ..., "client": ...}` | GUI "Reset state…" | `{"status": "ok", "reset": {...}}` — the reset experiment is launched; refused while a run fence is up or a reset runs |
+| `{"type": "reset_state", "operator": ..., "client": ...}` | GUI "Run MOT Observe" | `{"status": "ok", "reset": {...}}` — the reset experiment is launched; refused while a run fence is up or a reset runs |
 | `{"type": "get_journal", "n": N}` / `"since": "run_end"` | GUI changes window / pre-run stamp | journal records |
 | `run_scene` / `cancel_scene` / `arm_watchdog` / `extend_watchdog` / `disarm_watchdog` | GUI | scenes and watchdogs, run by the server |
 
@@ -697,7 +700,7 @@ The cards switch and servo the AOs downstream of them only.
 * **Make safe…** lists each hazardous device's safe op with its values
   (coils: *Off (ramp down)*); the ticked ones are sent.
 * Banners: monitor not running (**Start monitor**), device state
-  **untrusted** (**Reset state…**, **Trust state…**), a run starting or in progress (from the
+  **untrusted** (**Run MOT Observe**, **Trust state…**), a run starting or in progress (from the
   run fence and liveOD's read-only `POLL`: run id, experiment, shot n/N),
   interlock tripped or magnets disabled (read-only), a watchdog about to act,
   hardware busy (a long ramp still playing out).
