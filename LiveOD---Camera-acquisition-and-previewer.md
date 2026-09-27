@@ -21,11 +21,13 @@ liveOD has two parts:
 
 When an experiment starts:
 
-1. The experiment notifies liveOD over the network that a new run is beginning, passing it the camera settings and the number of images to expect.
-2. liveOD opens the appropriate camera and signals back when it is ready.
-3. The experiment waits for this signal, then begins the scan.
+1. The experiment notifies liveOD over the network that a new run is beginning, passing it the camera settings (`camera_params`) and the number of images to expect.  liveOD answers with the run id, the data file, and a **run token**: the run's name, which the experiment sends back with every later message about this run (see [Run identity](#run-identity-the-run-token)).
+2. liveOD opens the appropriate camera (or reuses it if it is already open), applies **all** of the run's camera settings to it, including the trigger (see [Camera settings in a run](#camera-settings-in-a-run)), and starts the camera's acquisition.
+3. Only when the camera driver reports its acquisition running (the camera is **armed**) does liveOD tell the experiment the camera is ready.  The experiment waits for this in `init_kernel()`, then begins the scan.
 4. For each shot, the experiment sends a TTL trigger to the camera.  liveOD captures the image, saves it to the HDF5 data file, computes the OD, and updates the display.  It then signals back to the experiment that the shot is done.
-5. When the scan finishes, the experiment tells liveOD the run is over.  liveOD saves and finalises the data file, then goes back to waiting for the next run.
+5. When the scan finishes, the experiment tells liveOD the run is over.  liveOD checks that the frames it got are the ones the run asked for, saves and finalises the data file, then goes back to waiting for the next run.
+
+**"Ready" means armed** (since 2026-09-26).  Before, liveOD reported the camera ready as soon as it was open and configured, and started the acquisition only afterwards.  A trigger that came in between was lost, and every later frame landed one slot early.  Now the camera thread reports ready from the driver's `on_armed` callback.  For the Andor that is after `StartAcquisition` and the camera saying "acquiring".  For a Basler it is after `StartGrabbingMax` and `IsGrabbing()`.
 
 Throughout the run, the server also pushes each new OD image out to any remote viewer windows that are connected, so lab members on other machines see the same live display.
 
@@ -130,6 +132,101 @@ A row of status lights near the top of the GUI shows the camera readiness pipeli
 
 All lights grey means liveOD is idle, waiting for the next run.
 
+"cam ready" and "ready sent" now come together, from the driver's `on_armed` callback: the camera's acquisition is running and no trigger can be missed.  A camera that is open but not yet acquiring is not "ready".
+
+---
+
+## Run identity (the run token)
+
+Every run gets a **run token** at INIT_RUN (a random hex string in the INIT_RUN reply).  `LiveODClient` sends it back on `WAIT_CAM_READY`, `SHOT_COMPLETE`, `END_RUN` and `ABORT_RUN`.  The server compares it with the current run's token.  A message carrying another token belongs to a run that a later INIT_RUN superseded:
+
+- the server **changes nothing**: no save, no delete, no run state.  It logs a WARNING and replies `{"ok": False, "stale_run": True, "error": ...}`;
+- the old experiment stops as if it had been reset ("liveOD is serving a newer run; this run is stopped and nothing more of it is recorded").
+
+A message without a token comes from experiment code older than tokens and is accepted as before.
+
+**Why:** an INIT_RUN while a run is in progress takes liveOD over, as it always did.  This happens when an aborted experiment process hangs, or when a second one is launched.  Before tokens, the superseded run's `END_RUN` saved into the *new* run's file, and its `ABORT_RUN` (the `RTIOUnderflow` path) **deleted** it.  Runs launched one after another (e.g. by an `ExptBuilder`) were never affected.
+
+The superseded run's camera thread is stopped quietly: nothing is discarded, because its file may already be saved.  All of its signals are disconnected, so an old grab failure or an old "ready" cannot reach the new run.
+
+---
+
+## Camera settings in a run
+
+### Everything is re-applied every run
+
+liveOD keeps a camera open between runs.  Until 2026-09-26 the trigger (and, for the Andor, the shutter) was set only when the camera was opened, so anything that changed it in between carried into the next run.  Now `CameraNanny.update_params` applies the run's settings at the start of **every** run:
+
+| Camera | Applied every run |
+|--------|-------------------|
+| **Basler** | exposure, gain, then `configure_trigger(trigger_source)`: the line as an input, `TriggerSelector=FrameStart`, `TriggerMode=On`, `TriggerSource=<line>` |
+| **Andor** | EM gain, exposure, the amplifier mode (`hs_speed` and `preamp` as one checked setting: refused if the camera does not offer that pair, rather than silently substituted), `vs_speed`, `vs_amp`, baseline clamp, then `apply_run_fields`: trigger mode, frame transfer off, image area (`sensor_roi`), continuous acquisition, shutter open.  These are read back (the shutter as "commanded": the SDK has no getter), and a trigger, frame-transfer, image-area or acquisition-mode mismatch is an error. |
+
+If anything is refused or fails, the run gets no camera.  It never becomes ready, and the liveOD log says why ("Could not apply the run's settings to camera ...").
+
+How frames are read also changed:
+- A **Basler** now grabs `OneByOne`.  Before, it used `LatestImages`, which could drop older frames when the host fell behind.
+- The **Andor** is read by its hardware frame index.
+
+A frame the camera reports as lost raises `FrameLostError`, naming the frame.  Every frame that did arrive keeps its own slot, the grab ends, and the run is saved incomplete (see [Incomplete runs](#incomplete-runs)).
+
+### Andor run fields: `trigger_mode`, `frame_transfer`, `sensor_roi`
+
+Since 2026-09-26 `AndorParams` has three run-owned fields, set explicitly in `kexp/config/camera_id.py`:
+
+```python
+trigger_mode="ext", frame_transfer=0, sensor_roi=(0, 512, 0, 512, 1, 1)
+```
+
+`sensor_roi` is `(hstart, hend, vstart, vend, hbin, vbin)`.  It is 0-based and end-exclusive, in unbinned sensor pixels (pylablib's `setup_image_mode` convention).  The fields are recorded in `camera_params/` like every other camera parameter, and `resolution` is derived from `sensor_roi`.  These defaults are what liveOD always did: external trigger, no frame transfer, full frame.
+
+**For now these are the only values a run accepts.**  `AndorParams.prepare_for_run()` checks them first thing in `Scanner.prepare_image_array`, inside `finish_prepare` and before INIT_RUN.  So a refused value raises `RunFieldRefused` (a `ValueError`) naming the field, the value and the rule **before a run id is used**:
+
+| Field | Accepted | Why anything else is refused |
+|-------|----------|------------------------------|
+| `trigger_mode` | `"ext"` | One frame per TTL edge.  `ext_start` free-runs after the first edge.  `ext_exp` exposes for as long as the TTL is high (ours is 200 ns).  The other modes are unsupported. |
+| `frame_transfer` | `0` | With an external trigger, frame transfer changes what "exposure" means.  The Andor SDK2 manual (p.55): *"the true exposure time is the time between triggers … the exposure window has moved in time by the exposure time"*, with no keep-clean in between.  The atoms frame would integrate everything since the previous frame (seconds of MOT and cooling light), and the recorded 10 µs `exposure_time` would be false. |
+| `sensor_roi` | full frame at bin 1 | A crop moves every analysis ROI.  Binning scales the atom number by the bin factor.  Crops wait until ROIs can be translated. |
+
+`prepare_for_run()` also turns bytes and numpy values (as they come back from a file) into plain types.  It requires `hs_speed`, `vs_speed`, `vs_amp` and `preamp` to be integers and `baseline_clamp` to be 0 or 1.  `APDParams.prepare_for_run()` does nothing: the APD takes no frames, and its resolution stays `(1, 1)`.
+
+A refusal reads like this:
+
+```
+AndorParams.frame_transfer = 1 is refused: frame transfer is never used: with an external
+trigger the exposure becomes the time between triggers, so the recorded exposure_time would
+be false (Andor SDK2 manual p.55)
+```
+
+### When the camera does not take a value exactly: `camera_overrides`
+
+A camera may not take a value exactly as asked:
+- a Basler clamps exposure and gain to its model's range, and logs a WARNING;
+- the Andor may report a different exposure or EM gain than was requested.
+
+The driver reports each such pair (`last_clamps()` returns `{field: (requested, applied)}`), and liveOD:
+
+- logs one WARNING per field: `CAMERA OVERRIDE: run <id> on <camera>: <field> requested ... -> applied ... (clamped); camera_params in the file stay the request`;
+- adds the record to the `WAIT_CAM_READY` reply, where the experiment prints a `!!` banner, and to every `POLL` reply (`camera_overrides`);
+- writes it into the run file at `END_RUN` as the root attribute **`camera_overrides`** (JSON), **only when something differs**.  The format (placeholders in `<>`):
+
+```
+{"schema": 1, "camera_key": "<camera key>", "persist_since": null,
+ "fields": {"<field>": {"requested": <value>, "applied": <value>, "origin": "clamped"}}}
+```
+
+**`camera_params/` in the file stays exactly the request.**  It is also what the kernel's timing used (`exposure_time` sets delays in the imaging sequence).
+
+When the attribute is present, `atomdata` prints
+
+```
+!! run <id>: camera settings differ from ad.camera_params (the request): <field> <requested> -> <applied> (<origin>)
+```
+
+and exposes `ad.camera_overrides` (`{}` when the file has none).  `AtomdataVault` keeps the first run's `camera_params` for all of its runs.  It warns when the runs' camera params differ (`vault.camera_param_disagreements`), and when any run has overrides (`vault.camera_overrides_by_run`).
+
+The only origin written today is `"clamped"`.  `"persist"` is for the camera host's Persist setting, which is not built yet (see below).
+
 ---
 
 ## The Reset button
@@ -216,8 +313,22 @@ client side is `LiveODClient.cameras()` / `release_camera()` / `open_camera()`;
 
 A camera run asks for `N_img` frames. If fewer arrive — a trigger the camera was
 not ready for (the dark trigger inside the Andor's readout floor, as in run 80704 on
-2026-09-24), a camera timeout, a driver error — the run is **kept, not deleted, and
-marked incomplete**:
+2026-09-24), a camera timeout, a driver error, a frame the camera reports lost
+(`FrameLostError`) — the run is **kept, not deleted, and marked incomplete**.
+Since 2026-09-26 a run is also marked incomplete when all frames arrived but:
+
+- **a frame did not reach the file.**  The image writer keeps a `WriteReport`:
+  frames written, and one line for each frame not written (a write error, or a
+  frame whose shape or dtype changed mid-run).  Before, a failed write was
+  logged and still counted, and the file said "complete" with a zero-filled slot;
+- **the frames are not what the run declared.**  The images dataset takes the
+  first frame's shape and dtype.  If those differ from the `images_shape` /
+  `images_dtype` the run declared at INIT_RUN, every frame is still written, and
+  the mismatch is the reason ("frames are (H, W) uint8 but the run declared ...");
+- **the frames provably are not in their shots' slots** ("FRAME ALIGNMENT
+  SUSPECT", see [Frame-alignment check](#frame-alignment-check) below).
+
+In every case:
 
 - the camera thread stops waiting, the image writer closes the file, and the
   frames that did arrive stay in it;
@@ -227,10 +338,13 @@ marked incomplete**:
 - the experiment's terminal and the liveOD log both get an error banner, and
   `atomdata` prints one when it loads the file.
 
-Frames are stored by **arrival index**, so a dropped trigger leaves no gap: every
-later frame lands one slot early and the last slots are empty. The images of an
-incomplete run therefore do not line up with the shots, and the flag is how a
-reader learns not to trust that assignment. Nothing is repaired automatically.
+Frames are stored under the index the camera driver reports: the Andor's hardware
+frame index, or a Basler's grab order.  A frame the camera reports lost is caught
+(`FrameLostError`), and nothing after it moves into its slot.  But a trigger the
+camera never saw leaves no gap at all: every later frame lands one slot early and
+the last slots are empty.  The images of an incomplete run therefore may not line
+up with the shots, and the flag is how a reader learns not to trust that
+assignment.  Nothing is repaired automatically.
 
 During the run, liveOD warns `Camera is N frame(s) behind after shot k` once the
 camera is a whole shot short of what the completed shots must have produced. It
@@ -240,6 +354,31 @@ what decides the flag.
 
 A camera that never opened (nothing was measured) is still handled as before: the
 grab thread deletes the file, and the experiment fails waiting for camera-ready.
+A camera that failed before it was armed is reported to the experiment at once
+("camera failed before it was ready: ..."), without waiting out the timeout.
+
+### Frame-alignment check
+
+Nothing on a frame says which trigger made it.  A stray edge (or a frame left over
+from before the run), followed later by a missed trigger, leaves the count right
+and every frame in between one slot off.  Counting cannot see that, but arrival
+times sometimes can.
+
+At `END_RUN` liveOD compares when each frame came off the camera queue with when
+each `SHOT_COMPLETE` arrived, all on `time.monotonic()`
+(`waxx.util.live_od.frame_alignment`):
+
+- **Issue:** a frame in the slot of shot *s* that arrived *before* shot *s* could
+  have been triggered (before the previous `SHOT_COMPLETE`, or, for shot 0,
+  before the camera was reported ready).  That is proof of misalignment.  The run
+  is saved incomplete with `FRAME ALIGNMENT SUSPECT: ...` as the reason.
+- **Note:** a frame that arrived late.  It may belong to the next shot, or it
+  may just be slow, because h5py writes to the network drive can stall the camera
+  threads for seconds.  This is logged as a WARNING, never a flag.
+
+A clean result does not prove alignment; an issue does prove misalignment.  The
+check is skipped (and says so in the log) when `N_img` does not divide into the
+number of shots.
 
 ## Asking the server what happened to a run
 
@@ -261,6 +400,69 @@ c.poll()                      # run state, shot and frame counts, how the last r
 `.claude/skills/run-experiment/scripts/run_log.py` is the command-line form. The
 buffer starts when the server starts; the rotating file `~/.waxx/logs/live_od.log`
 on the server's machine holds the longer record.
+
+---
+
+## Closing liveOD, and who holds a camera
+
+### Closing liveOD closes its cameras
+
+liveOD is started from a console (`_bat/live_od.bat`), not by the Server Dashboard.  Closing that console used to kill the process without closing anything: the Andor kept its SDK handle and shutter state, and a Basler stayed claimed.  Now `LiveODWindow.shutdown()` runs however liveOD ends:
+
+- the window closing, or Qt quitting (`aboutToQuit`);
+- the interpreter exiting (`atexit`);
+- the console being closed, or getting Ctrl+C / Ctrl+Break, a logoff or a shutdown.  A console control handler (`SetConsoleCtrlHandler`, `waxx.util.live_od.console_guard`) runs it.  Windows gives that handler about 5 s; the clean-up is budgeted at 4 s.
+
+The shutdown order:
+1. The server and broadcaster stop, so no new run can start.
+2. The camera threads are asked to stop quietly (nothing is discarded), and the image writer gets time to close the run's file.
+3. Every camera is closed through its driver's safe close.  For the Andor that is: acquisition stopped → shutter closed → cooler kept on (mode 1) → SDK closed.
+
+Each wait is bounded, and a stack dump is written if the whole thing hangs.  It runs once however many of these fire.  A process killed outright (Task Manager, `taskkill`) is still not covered.
+
+**Closing the liveOD window during a run asks first** (default: No, keep liveOD running).  Closing it stops the camera and the server, so the experiment's next message fails and the run is not saved complete.
+
+The window's own camera button now follows the same rule as a remote `CAMERA_CONTROL` (`LiveODServer.camera_action_allowed`).  During a run it refuses to close the camera the run is using, and refuses to open any camera.  Closing a camera the run does not use is allowed.
+
+### One process per camera (device locks)
+
+Since 2026-09-26 a camera can be open in only one process at a time.  `AndorEMCCD` takes an OS lock `andor_sdk2:0` before it touches the SDK, and `BaslerUSB` takes `basler:<serial>` before it opens the camera.  A second process gets `DeviceBusy` at once, with a message naming the holder:
+
+```
+Andor SDK is held by pid 1234 (python.exe, liveOD) since 14:02
+```
+
+The lock files live in `%LOCALAPPDATA%\waxx\device_locks`.  The OS drops a lock when its process dies, however it dies, so there is nothing to clean up by hand.  Also: a closed `AndorEMCCD` handle cannot be reopened in place, because that would restore pylablib's defaults (internal trigger included).  A new `AndorEMCCD` is built instead.
+
+---
+
+## Camera host, Persist and live view
+
+> **Off by default.** Everything below is behind `LiveODConfig.use_camera_host`, which `kexp/config/live_od.py` sets to `False` until the hardware smoke test is done (one run per camera with it on, an Andor beam image, borrowing and returning a Basler, a shutdown).  With it off, the sections above are the whole story.  To turn it on: `use_camera_host=True` there, restart liveOD; to go back, set it `False` and restart.
+
+**What the flag changes.**  liveOD builds a camera host (`waxx.util.live_od.camera_host`) at startup.  Each configured camera gets one worker thread, the only code that ever calls that camera's driver (the Andor through `EMCCDBackend`, Baslers through beacon's `BaslerBackend`).  The Andor is opened when liveOD starts (`camera_host_claim_on_start`); a Basler is taken only when a run needs it.  The host also serves the cameras on the network as `camera_server:<host>:liveod`, so the Camera Viewer and the SLM spot finder can watch them.  `camera_mother.py` is unchanged: a per-run `HostNanny` hands the camera thread a handle onto the host.
+
+**A run on a host camera.**
+- INIT_RUN locks the run's camera: from then on every settings change, from any source (the cog, a viewer, the spot finder), is refused until the run ends.  The run's settings are checked (the Andor rules above, plus the lab's constraint that refuses the 0.3 µs / Normal vertical clock) *before* the run id is reserved.
+- A Basler held by the beacon Basler server is borrowed with RELINQUISH (the server closes it, verifies the close, and reserves it for liveOD; at most 3 s), renewed while liveOD holds it, and given back with RETURN when liveOD shuts down.  If the server refuses, INIT_RUN fails naming who holds it.
+- The first WAIT_CAM_READY arms the camera: the full run profile is applied (never a change on top of the live settings), acquisition starts in external trigger, and the camera must stay quiet for a moment — a free-running camera is refused.  "Ready" is reported only then.
+- Frames land in the slot the camera's own frame counter gives them; a lost frame is never filled by a later one.  A driver fault mid-run saves the run incomplete, and the camera is not reopened until the run ends.
+- END_RUN, ABORT_RUN or a superseding INIT_RUN releases the lock; RESET keeps it (the kernel may still be triggering).  After a run the camera stays idle at the run's settings; starting a live stream applies the live profile in full again.
+
+**The camera button** (host mode) is a camera button with a ⚙ cog and a 🎥 movie camera, and a drop-down for the other cameras.  Its colour is the camera's state (grey closed, brown held by another program, purple busy, green open, blue streaming, teal in a run, red error); with no news from the host for 5 s it turns grey with a red border ("unknown").  During a run the run's camera button is disabled ("Run N uses andor — Abort to free it").  Closing the Andor asks first ("Close SDK…"); a borrowed Basler offers "Give back to beacon".
+
+**The ⚙ settings dialog** has Live and Advanced tabs, generated from the camera's category (frame transfer is never offered; EM gain above 100 needs "unlock"), and a read-only Run tab showing, per field, what the last run asked for, what was persisted, and what the camera applied.  A value the host refuses snaps back with the reason next to it.
+
+**Persist settings into runs** (top of the ⚙ dialog).  Normally every run applies its `camera_params` in full and your live settings are dropped.  With Persist on, a run gets its `camera_params` **plus** the persisted values on top, for these fields only: Andor EM gain, HS speed, VS speed, VS amplitude, preamp and baseline clamp; Basler gain.  Exposure and the run-owned fields (trigger, frame transfer, sensor ROI, shutter) never persist.
+- Turning it on asks for confirmation and lists those fields; turning it off does not.  It cannot be changed while a run holds the camera.
+- While it is on, the camera's button is **bright red with a white diagonal hatch** (and a small light in the state colour), unlike an error, which is solid dark red with a "!".  If a camera not currently shown has Persist on, the drop-down arrow turns red.
+- Every run that starts with persisted values logs a WARNING per field, e.g. `gain 300 -> 30 (persisted)`, with when Persist was turned on; the experiment's terminal prints the same as a `!!` banner.
+- The file records them in `camera_overrides` with `origin: "persist"` and `persist_since`; `atomdata` prints its banner.  `camera_params/` stays what the experiment asked for.
+- Persist is off again after a liveOD restart, and when you untick it.  Other programs cannot change a persisted field.
+
+**The live view** (🎥, or the Live view button) is its own window, one dock per camera.  Each frame carries a banner: amber **"LIVE — not recorded"**; teal **"RUN 80713 — recorded, view only"** for frames a run took (they are shown too, read-only); **"RUN (unsaved) — not recorded, view only"** for a `save_data=False` run.  It draws at most 10 frames/s, 2 frames/s while a run is going.  Opening a view starts the camera's live stream; closing the last view stops it a moment later, unless another program (the spot finder) still asks for it or a run holds the camera.  Stop live gives back liveOD's own request only.
+
+**Other programs.**  A program on the camera PC (the spot finder) may change live settings and ask for a live stream (START_LIVE); the stream stops when the last program that asked lets go.  A program on another PC (a Camera Viewer elsewhere) can only watch: it cannot change settings, start a stream, or take a camera.
 
 ---
 
@@ -293,7 +495,20 @@ on the server's machine holds the longer record.
 
 - Confirm liveOD is running and has progressed to "cam ready".
 - If it is stuck earlier, see the "Camera never becomes ready" steps above.
+- Look in the liveOD log for "Could not apply the run's settings to camera ...": a setting the camera refused (e.g. an amplifier mode it does not offer) leaves the run with no camera.
 - Click **Reset** in liveOD, then resubmit the experiment.
+
+### "... is held by pid N (...) since HH:MM" (`DeviceBusy`)
+
+Another process has that camera open: a spot finder, a notebook, a second liveOD.  Close it there.  liveOD cannot open a camera that another process holds, and nothing else can open one liveOD holds.
+
+### "AndorParams.<field> = ... is refused: ..." (`RunFieldRefused`)
+
+The experiment asked the Andor for a trigger mode, frame transfer or sensor area that runs do not accept (see [Andor run fields](#andor-run-fields-trigger_mode-frame_transfer-sensor_roi)).  It was refused in `prepare()`, before a run id was used, so no file was made.  Set the field back to its value in `kexp/config/camera_id.py`.
+
+### The experiment stopped with "liveOD is serving a newer run"
+
+Another experiment sent INIT_RUN while this one was running, and took liveOD over.  This run's messages are ignored from then on (see [Run identity](#run-identity-the-run-token)).  Nothing of it was saved into the newer run's file.
 
 ---
 
@@ -303,7 +518,9 @@ on the server's machine holds the longer record.
 |-----------|------|
 | **LiveODServer** | Embedded in the liveOD GUI; receives messages from the experiment and drives the acquisition |
 | **LiveODClient** | In the experiment process; finds liveOD automatically over the network and sends run/shot events |
-| **CameraBaby** | Per-run process that opens the camera, captures images, and saves them to HDF5 |
+| **CameraBaby** | Per-run thread that gets the camera, captures images, and hands them to the image writer; reports "ready" once the driver says the acquisition is armed |
+| **CameraNanny** | Opens the cameras (one per key, kept open between runs) and re-applies every setting of the run to them at the start of each run |
+| **ImageWriter / WriteReport** | Writes each frame into the HDF5 file under its index; counts what was written and what was not, for END_RUN's completeness check |
 | **Analyzer** | Computes OD from raw images and updates the live display |
 | **LiveODViewer** | The GUI display — OD image, projections, atom number, fits |
 | **RemoteViewerWindow** | Standalone viewer window that connects to the server over the network; runs on any machine |

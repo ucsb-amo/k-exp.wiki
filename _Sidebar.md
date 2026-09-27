@@ -35,6 +35,7 @@
 
 # Cameras & Imaging
 *   [LiveOD — camera acquisition & previewer](LiveOD---Camera-acquisition-and-previewer)
+*   [SLM spot finder — run gate](SLM-spot-finder---run-gate)
 
 # Data & Analysis
 *   [Saving and loading data](Saving-and-loading-data)
