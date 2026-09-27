@@ -4,6 +4,25 @@ Setting up a PC for the K experiment's code: running experiments, servers, and a
 
 All the K code lives in one folder, your **`%code%` directory**. At its top is the [code](https://github.com/ucsb-amo/code) repo -- the shared `uv` environment (`pyproject.toml`, `uv.lock`), VS Code settings and Claude Code setup. The other repos (`k-exp`, `wax` with `waxa` and `waxx`, `k-amo`, …) are cloned side by side inside it and together form one `uv` workspace.
 
+## Quick setup (machine control computers)
+
+> New 2026-09-27. So far it has been tried as a dry run on kong and in scratch folders, not yet on a fresh PC: if a step fails, its report says which, and the by-hand steps below still work.
+
+1. Do the lab-wide [PC Setup on weldwiki](https://github.com/weldlabucsb/weldwiki/wiki/PC-Setup) up to and including **Network setup**: Windows, the offline `scientist` account, internet. Skip its **Programs** section -- this setup installs them.
+2. Open a terminal as yourself (not "as administrator") and paste this one line:
+    ```cmd
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/ucsb-amo/k-exp/main/kexp/_bat/bootstrap_pc.ps1 | iex"
+    ```
+    It installs Git, asks where the `code` folder goes (normally `C:\Users\scientist\code`), clones the `code` repo -- sign in to GitHub when a window asks -- and starts the setup.
+3. Follow the prompts. There are two administrator (UAC) prompts, and it waits while you sign in to Google Drive as `weldlabucsb@ucsb.edu`. Meanwhile it installs the programs with winget (Git, Python 3.13 and `uv`, LLVM 22.1.3, the C++ build tools, Google Drive, VS Code, GitHub Desktop, ...), clones the repos below, sets the environment variables, builds the venv and adds the `kpy` Terminal profile: by-hand steps 1-5 and 7 below, except the AWG driver (step 6 runs with `-Network`).
+4. It ends with a report, including what is still yours to do: the Spectrum AWG driver, the PCS spreadsheet (it prints the MAC address), the drive-mapping password, the app sign-ins, and the lab LAN -- once the PC is in the lab device sheet, run `code\setup\setup.bat -Network` for its IP and firewall rules.
+
+Run `code\setup\setup.bat` again any time: it skips what is already done, so re-run it after a reboot or a failed step. `setup.bat -WhatIf` says what it would do and changes nothing; the top of `code\setup\setup.ps1` lists every step and option, and `code\setup\pc_setup.json` holds the programs, repos and variables. On a PC set up before 2026-09-26, the same one line turns the existing code folder into a clone of `code` -- it lists the files it would replace and asks first.
+
+## By hand
+
+These are the steps the quick setup automates. Use them to set up a PC without it, or to redo one step.
+
 ## 1. Make the `code` folder and clone `code` into it
 
 1. Under your user folder, create a folder called `code` (on a lab PC with the standard user name, `C:\Users\scientist\code`). An analysis-only computer can put it somewhere else, as long as the `code` environment variable (step 4) points at it.
