@@ -98,6 +98,7 @@ The launch scripts (`kexp/_bat/*`) and `waxa`'s data layer read these machine-wi
 | `%db%` | The ARTIQ device database, `%code%\k-exp\kexp\util\db\device_db.py` (`%dbtest%`: `device_db_test.py`). |
 | `%bat%` | The launch scripts, `%code%\k-exp\kexp\_bat`. |
 | `%data%` | The data directory, `B:\_K\PotassiumData\` (the Bananastand). See [Changing the data directory](https://github.com/ucsb-amo/k-exp/wiki/Changing-data-directory). |
+| `%WAXA_DATA_UNC%` | The Bananastand share that `B:` maps to, `\\bananastand.physics.ucsb.edu\anewstart`. If `B:` drops, `waxa` re-maps it to this share with a time limit instead of hanging; without it the drive check stops with `reason=unc_unknown`. |
 
 <details>
 <summary> Windows instructions </summary>
@@ -175,6 +176,7 @@ Set-MachineEnvVar @{
     dbtest = "$env:code\k-exp\kexp\util\db\device_db_test.py"
     bat    = "$env:code\k-exp\kexp\_bat"
     data   = "B:\_K\PotassiumData\"
+    WAXA_DATA_UNC = "\\bananastand.physics.ucsb.edu\anewstart"
 }
 
 # Launch shortcuts: kexp\_bat\shortcuts on PATH and .LNK in PATHEXT (so `ar` works in any
