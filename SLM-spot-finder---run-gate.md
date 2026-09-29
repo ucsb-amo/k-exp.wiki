@@ -57,13 +57,13 @@ When writes are blocked, a banner in the spot finder says why:
 
 - **A race bounded by the poll age.**  A write checked just before an INIT_RUN is still sent.  It lands before the run's own `setup_slm`, which comes after kernel compilation, unless the SLM server is slower than that.  Only a lock on the SLM server itself would close this; that is not built.
 - **Runs that never talk to liveOD.**  Runs made with `suppress_live_od=True` (the Monitor, the `tools/turn_on_*` scripts, the APD PID experiments, ...) are invisible to the gate.  Most of them pass `setup_slm=False`, but not all.
-- **The camera.**  The spot finder still opens the Andor in its own process (`LocalAndorSource` behind the new `FrameSource` seam in `frame_source.py`).  While it holds the Andor, liveOD cannot open it (`DeviceBusy`, see [LiveOD](LiveOD---Camera-acquisition-and-previewer#one-process-per-camera-device-locks)), and the other way round.
+- **The camera.**  When liveOD does not serve the Andor, the spot finder opens it in its own process -- since 2026-09-28 through the same camera server logic as liveOD's camera host (`ServedAndorSource`, below), so liveOD can take it over.  Only a camera object handed to the window (tests), or a PC without beacon, still uses `LocalAndorSource` (the SDK opened directly); while that holds the Andor, liveOD cannot open it (`DeviceBusy`, see [LiveOD](LiveOD---Camera-acquisition-and-previewer#one-process-per-camera-device-locks)).
 
 ## Frames from liveOD (`StreamSource`)
 
 When liveOD's camera host is on ([LiveOD](LiveOD---Camera-acquisition-and-previewer#camera-host-persist-and-live-view), `use_camera_host`), liveOD owns the Andor from startup, and the spot finder takes its frames from liveOD instead of opening the SDK itself.
 
-**Which source is used.**  `spot_finder.bat` looks (for at most ~3 s, off the GUI thread) for an Andor served by liveOD.  If it finds one it uses `StreamSource`; if not, it opens the Andor directly as before, with a banner: "liveOD does not serve the Andor (camera host off) -- using the camera directly; release it in liveOD first".  `spot_finder.bat --stream` insists on liveOD (no camera is opened if liveOD does not serve it); `--direct` always opens the Andor itself.
+**Which source is used.**  `spot_finder.bat` looks (for at most ~3 s, off the GUI thread) for an Andor served by liveOD.  If it finds one it uses `StreamSource`; if not, it opens the Andor itself (`ServedAndorSource`, below), with a banner: "liveOD does not serve the Andor (camera host off) -- using the camera directly; release it in liveOD first. It is served as camera_server:<host>:spot_finder: liveOD's camera host can take it over ...".  `spot_finder.bat --stream` insists on liveOD (no camera is opened if liveOD does not serve it); `--direct` always opens the Andor itself.
 
 **Through liveOD:**
 - **Video** asks liveOD for a live stream (START_LIVE) and gives it back when the video stops; a stream liveOD itself is running is left running.  Run frames are never shown as video.  If liveOD refuses (a run holds the camera, the camera is closed), the video stops and says why.
@@ -71,4 +71,19 @@ When liveOD's camera host is on ([LiveOD](LiveOD---Camera-acquisition-and-previe
 - **Scans** take each frame with a fresh acquisition that started after the SLM move (the same guarantee as before), and check that nothing changed the camera's settings since the scan's first frame.  The scan stops — with the position in flight left blank, and **no further SLM write** — when a run takes the camera, another program changes the camera's settings, liveOD restarts ("camera host restarted"), or liveOD shuts down.
 - The SLM write gate is closed not only by the liveOD run gate above but also while liveOD's camera host says a run holds the Andor, when its status is more than 2 s old, and after a preemption until a fresh status arrives.
 
-**Direct mode** still exists (tests, `--direct`, and whenever liveOD does not serve the Andor), but with the camera host on liveOD holds the Andor, so direct mode cannot open it (`DeviceBusy`, naming liveOD's process).
+**Direct mode** still exists (`--direct`, and whenever liveOD does not serve the Andor), but with the camera host on liveOD holds the Andor, so direct mode cannot open it (`DeviceBusy`, naming liveOD's process).
+
+## The Andor opened here, and liveOD taking it over (`ServedAndorSource`)
+
+Added 2026-09-28 (`served_source.py`); offline-tested only (fake cameras, `k-exp/tests/test_spot_finder_scan.py`, `wax/waxx-src/tests/test_cam_host_takeover.py`), not yet on the hardware.
+
+The Andor the spot finder opens itself goes through the same camera server logic as liveOD's camera host: a beacon `CameraServerCore` (policy "persistent") with one `CameraWorker` driving waxx's `EMCCDBackend`, with the lab's readout settings (`AndorParams`).  It is served as `camera_server:<host>:spot_finder`, under liveOD's own id for the Andor (`andor_emccd:andor`).  Only a program on this PC may take the camera or give it back; other programs may watch its video, but not change its settings, snap, or start/stop its stream.
+
+**When liveOD needs the Andor** (its camera host opening it at start, a live stream, or a run's INIT_RUN), liveOD's camera host finds it on the spot finder's server and asks for it (RELINQUISH_CAMERA), as it borrows a Basler from the beacon server:
+
+1. the spot finder's server reserves the camera for liveOD; a snap in progress ends at once, and the scan stops ("camera taken over by another program") with the position in flight left blank and no further SLM write;
+2. the spot finder closes the camera -- video stopped, shutter closed, cooler left on, SDK shut down, device lock released -- and checks the device is free before answering (it waits up to 15 s for that; liveOD waits up to 20 s for the answer);
+3. liveOD opens the Andor and carries on (the run arms, the stream starts);
+4. the spot finder follows the Andor to liveOD's camera host (`StreamSource`, above) and restarts its video there if it was running -- the panel then shows liveOD's live settings.  With `--direct` it does not follow: it says liveOD took the Andor, and the andor button opens it here again once liveOD has given it back.
+
+SLM writes stay blocked for 3 s after a takeover (longer than the run gate's 2 s status age plus a poll), since liveOD may have taken the camera for a run.  liveOD keeps the reservation while it has the camera and gives it back (RETURN_CAMERA) when it closes it; the camera then stays closed in the spot finder until the andor button opens it.  The spot finder's server stops when its window closes.

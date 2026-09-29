@@ -462,7 +462,7 @@ The lock files live in `%LOCALAPPDATA%\waxx\device_locks`.  The OS drops a lock 
 
 **The live view** (🎥, or the Live view button) is its own window, one dock per camera.  Each frame carries a banner: amber **"LIVE — not recorded"**; teal **"RUN 80713 — recorded, view only"** for frames a run took (they are shown too, read-only); **"RUN (unsaved) — not recorded, view only"** for a `save_data=False` run.  It draws at most 10 frames/s, 2 frames/s while a run is going.  Opening a view starts the camera's live stream; closing the last view stops it a moment later, unless another program (the spot finder) still asks for it or a run holds the camera.  Stop live gives back liveOD's own request only.
 
-**Other programs.**  A program on the camera PC (the spot finder) may change live settings and ask for a live stream (START_LIVE); the stream stops when the last program that asked lets go.  A program on another PC (a Camera Viewer elsewhere) can only watch: it cannot change settings, start a stream, or take a camera.
+**Other programs.**  Any program, on any PC (a Camera Viewer, the spot finder), may change a camera's live settings and ask for its live stream (START_LIVE; the Camera Viewer's **Live** button) while no run holds the camera; the stream stops when the last program that asked lets go, and a run's lock (from INIT_RUN) refuses both and ends every request.  Neither opens a camera liveOD has closed.  Only programs on the camera PC may snap, rename or take (relinquish) a camera.  Owner-only fields (the Andor's cooler, fan and temperature setpoint), persisted fields and the EM-gain unlock are changed only in liveOD's own settings.
 
 ---
 
