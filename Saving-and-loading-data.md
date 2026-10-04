@@ -8,9 +8,11 @@ Our data is saved using various methods of the `waxa.data.DataSaver` class (in `
 
 Images are the most common thing we save, but you can also log arbitrary per-shot quantities (sampler voltages, APD counts, scope traces) via the DataVault — see [DataVault — Saving experiment data](https://github.com/ucsb-amo/k-exp/wiki/DataVault---Saving-experiment-data).
 
-A data file is initially saved by the experiment itself as an .hdf5 file on the BananaStand (`B:\_K\PotassiumData`), an initially contains the parameters and some run information including an identifier number called "run ID". The data file is then opened by our camera GUI ('liveOD'), which places the images into the data file as they are taken.
+The run's .hdf5 file on the BananaStand (`%data%`, `<date>/<run id>_<time>_<experiment>.hdf5`) is created by liveOD when the experiment registers the run (`finish_prepare`): it starts with the parameters, the run information (the run id) and a pre-allocated dataset for every DataVault container. liveOD then holds the one open handle on it for the whole run: the camera's images go in as they are taken, and so does everything the experiment pushes shot by shot (the diagnostic camera frames and their records, scope traces). At the end the experiment sends only the final parameters and the small containers; liveOD unshuffles what still needs it, finalises the file and marks it `run_complete`. See [LiveOD](https://github.com/ucsb-amo/k-exp/wiki/LiveOD---Camera-acquisition-and-previewer), *Data pushed during the run*.
 
-This is pretty barebones, but is easily human readable using HDF5Viewer to see the contents graphically, or by opening the file using the python module h5py. The website for HDF5Viewer makes you give them all sorts of information, but we have the installer in the software folder on the shared google drive.
+Storage: `data/images` and every integer image stack of at least 256 kB are gzip-compressed one chunk per frame (`waxa.data.h5_image`); scope traces are float32, one chunk per shot. A run with the diagnostic frames is about four times smaller than it would be uncompressed, and reading needs nothing special. `ad.run_records` holds the string root attributes, among them each auxiliary stream's `camera_stream_<key>` provenance. The `_lite/` copies (ROI-cropped images, everything else verbatim) are made on demand by `atomdata` or the data browser, never by liveOD.
+
+The file is human readable with HDF5Viewer (graphically) or with the python module h5py. The website for HDF5Viewer makes you give them all sorts of information, but we have the installer in the software folder on the shared google drive.
 
 # Data loading and analysis
 

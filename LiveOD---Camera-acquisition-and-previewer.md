@@ -24,8 +24,8 @@ When an experiment starts:
 1. The experiment notifies liveOD over the network that a new run is beginning, passing it the camera settings (`camera_params`) and the number of images to expect.  liveOD answers with the run id, the data file, and a **run token**: the run's name, which the experiment sends back with every later message about this run (see [Run identity](#run-identity-the-run-token)).
 2. liveOD opens the appropriate camera (or reuses it if it is already open), applies **all** of the run's camera settings to it, including the trigger (see [Camera settings in a run](#camera-settings-in-a-run)), and starts the camera's acquisition.
 3. Only when the camera driver reports its acquisition running (the camera is **armed**) does liveOD tell the experiment the camera is ready.  The experiment waits for this in `init_kernel()`, then begins the scan.
-4. For each shot, the experiment sends a TTL trigger to the camera.  liveOD captures the image, saves it to the HDF5 data file, computes the OD, and updates the display.  It then signals back to the experiment that the shot is done.
-5. When the scan finishes, the experiment tells liveOD the run is over.  liveOD checks that the frames it got are the ones the run asked for, saves and finalises the data file, then goes back to waiting for the next run.
+4. For each shot, the experiment sends a TTL trigger to the camera.  liveOD captures the image, saves it to the HDF5 data file, computes the OD, and updates the display.  It then signals back to the experiment that the shot is done.  Whatever else the experiment's host side has for the shot — the diagnostic camera frames, a scope trace — it pushes to liveOD as it gets it, and liveOD writes it into the same file at the shot's slot (see [Data pushed during the run](#data-pushed-during-the-run)).
+5. When the scan finishes, the experiment tells liveOD the run is over, sending only the final parameters and the small containers.  liveOD acknowledges at once, checks that the frames it got are the ones the run asked for, saves and finalises the data file on a thread of its own while the experiment polls for the result, then goes back to waiting for the next run.
 
 **"Ready" means armed** (since 2026-09-26).  Before, liveOD reported the camera ready as soon as it was open and configured, and started the acquisition only afterwards.  A trigger that came in between was lost, and every later frame landed one slot early.  Now the camera thread reports ready from the driver's `on_armed` callback.  For the Andor that is after `StartAcquisition` and the camera saying "acquiring".  For a Basler it is after `StartGrabbingMax` and `IsGrabbing()`.
 
@@ -309,6 +309,64 @@ client side is `LiveODClient.cameras()` / `release_camera()` / `open_camera()`;
 
 ---
 
+## Data pushed during the run
+
+Since 2026-10-03 the run's file has **one writer**: liveOD opens it when the run
+starts (INIT_RUN also pre-allocates every DataVault container, with the
+container's fill value) and keeps that handle until the run ends.  The run
+camera's frames go in as they arrive, as before, and so does everything the
+experiment's host threads push during the run:
+
+- the **auxiliary camera frames** and their per-shot records (the diagnostic
+  images, any `camera_stream`), pushed by the stream's own worker as soon as a
+  frame is paired to its trigger;
+- the **scope traces**, pushed by a sender thread as `read_sweep` returns (the
+  voltages of each shot; the time axis once).
+
+Each push is a `PUT_DATA` request: a small pickled header (key, the shot's slot
+*after* unshuffling, shape, dtype, what to make the dataset from if the file has
+none yet) plus the raw array bytes, never pickled.  liveOD queues the items for
+the writer and answers at once, so the kernel never waits: the push is in a host
+thread the kernel does not block on, and a run's shot period is the same with
+and without it.
+
+**END_RUN is small.**  It carries the final parameters, the kernel's own small
+containers and the source texts.  Anything big that was *not* pushed during the
+run (a container with no host thread behind it) goes in 48 MB slices just
+before END_RUN.  liveOD acknowledges END_RUN immediately and runs the save
+(finish the writer, unshuffle what still needs it, finalise) on a thread of its
+own; the experiment polls `SAVE_STATUS` every half second and gives up only after
+600 s without a change of phase.  Viewers and the next run's INIT_RUN are no
+longer stuck behind a long save.
+
+**Why.**  Until 2026-10-02 END_RUN carried every array of the run in one pickled
+message, held three times over in the experiment process and saved on liveOD's
+single request thread.  Run 84978 (150 shots with a 1M-point scope trace per
+shot) took 58 s to end; run 84979 (287 shots, 4.3 GiB) never got an answer and
+its data was lost.  On the new path the same 290-shot run ends in 0.5 s, the
+experiment process peaks near 1.3 GB instead of 10 GB, and every frame and
+trace is in the file.
+
+**A run that saves nothing** (`save_data=False`) pushes too.  liveOD takes the
+arrays, writes nothing, keeps the latest of each key (`GET_AUX_DATA` returns
+them) and sends every one out on its broadcast as `AUX_DATA` — the hook for a
+live diagnostic view or a derived quantity.  A saving run broadcasts them as
+well.
+
+**Fallbacks.**  A push liveOD refuses, or that fails on the way, makes that key
+travel in END_RUN as before, so nothing is lost either way.  A client from
+before this change gets the original protocol from the new server; the new
+client against an older server (no `features` in the INIT_RUN reply) pushes
+nothing and ends the run the old way.  A request above 1 GiB prints a warning
+in the experiment's terminal.
+
+The experiment-side entry points are `Expt.push_shot_data([(container,
+value), ...])` and `Expt.push_raw(specs)` (`waxx.base.expt`), usable from any
+host thread; `Expt.final_shot_index(idx)` gives the slot a shot has once the
+run is unshuffled.
+
+---
+
 ## Incomplete runs
 
 A camera run asks for `N_img` frames. If fewer arrive — a trigger the camera was
@@ -317,6 +375,8 @@ not ready for (the dark trigger inside the Andor's readout floor, as in run 8070
 (`FrameLostError`) — the run is **kept, not deleted, and marked incomplete**.
 Since 2026-09-26 a run is also marked incomplete when all frames arrived but:
 
+- **an array pushed during the run did not reach the file** (2026-10-03: the
+  writer's `PutReport`, one line per item it could not write);
 - **a frame did not reach the file.**  The image writer keeps a `WriteReport`:
   frames written, and one line for each frame not written (a write error, or a
   frame whose shape or dtype changed mid-run).  Before, a failed write was
@@ -395,7 +455,13 @@ c.list_runs()                 # [{seq, run_id, name, t_start, t_end, outcome, de
 c.get_log(80704)              # {"run": {...}, "records": [{t, levelname, msg, thread, ...}, ...]}
 c.get_log(seq=12)             # an unsaved run (run id 0), by the server's own counter
 c.poll()                      # run state, shot and frame counts, how the last run ended
+c._send_recv({"tag": "GET_AUX_DATA"})   # the latest array pushed under each key (frames, traces)
 ```
+
+The broadcast (`live_od_broadcast`, ZMQ PUB) carries `OD_IMAGE`, `SHOT_SCALARS`,
+`SHOT_PROGRESS`, `RUN_STATE`, `RUN_DONE`, `CAMERA_STATE`, `MARKERS`, `LOG_MSG`,
+a `HELLO` heartbeat and, since 2026-10-04, `AUX_DATA` for every array pushed
+during a run (`run_id`, `key`, `index`, `array`).
 
 `.claude/skills/run-experiment/scripts/run_log.py` is the command-line form. The
 buffer starts when the server starts; the rotating file `~/.waxx/logs/live_od.log`
@@ -438,7 +504,7 @@ The lock files live in `%LOCALAPPDATA%\waxx\device_locks`.  The OS drops a lock 
 
 ## Camera host, Persist and live view
 
-> **Off by default.** Everything below is behind `LiveODConfig.use_camera_host`, which `kexp/config/live_od.py` sets to `False` until the hardware smoke test is done (one run per camera with it on, an Andor beam image, borrowing and returning a Basler, a shutdown).  With it off, the sections above are the whole story.  To turn it on: `use_camera_host=True` there, restart liveOD; to go back, set it `False` and restart.
+> **On since 2026-09-28.** Everything below is behind `LiveODConfig.use_camera_host`, which `kexp/config/live_od.py` sets to `True`.  To go back to the sections above being the whole story, set it `False` there and restart liveOD.
 
 **What the flag changes.**  liveOD builds a camera host (`waxx.util.live_od.camera_host`) at startup.  Each configured camera gets one worker thread, the only code that ever calls that camera's driver (the Andor through `EMCCDBackend`, Baslers through beacon's `BaslerBackend`).  The Andor is opened when liveOD starts (`camera_host_claim_on_start`); a Basler is taken only when a run needs it.  The host also serves the cameras on the network as `camera_server:<host>:liveod`, so the Camera Viewer and the SLM spot finder can watch them.  `camera_mother.py` is unchanged: a per-run `HostNanny` hands the camera thread a handle onto the host.
 
@@ -462,7 +528,7 @@ The lock files live in `%LOCALAPPDATA%\waxx\device_locks`.  The OS drops a lock 
 
 **The live view** (🎥, or the Live view button) is its own window, one dock per camera.  Each frame carries a banner: amber **"LIVE — not recorded"**; teal **"RUN 80713 — recorded, view only"** for frames a run took (they are shown too, read-only); **"RUN (unsaved) — not recorded, view only"** for a `save_data=False` run.  It draws at most 10 frames/s, 2 frames/s while a run is going.  Opening a view starts the camera's live stream; closing the last view stops it a moment later, unless another program (the spot finder) still asks for it or a run holds the camera.  Stop live gives back liveOD's own request only.
 
-**Other programs.**  A program on the camera PC (the spot finder) may change live settings and ask for a live stream (START_LIVE); the stream stops when the last program that asked lets go.  A program on another PC (a Camera Viewer elsewhere) can only watch: it cannot change settings, start a stream, or take a camera.
+**Other programs.**  Any program, on any PC (a Camera Viewer, the spot finder), may change a camera's live settings and ask for its live stream (START_LIVE; the Camera Viewer's **Live** button) while no run holds the camera; the stream stops when the last program that asked lets go, and a run's lock (from INIT_RUN) refuses both and ends every request.  Neither opens a camera liveOD has closed.  Only programs on the camera PC may snap, rename or take (relinquish) a camera.  Owner-only fields (the Andor's cooler, fan and temperature setpoint), persisted fields and the EM-gain unlock are changed only in liveOD's own settings.  The Camera Viewer's **Save** / **Load** of a Basler's saved defaults (ROI box, gain, exposure, trigger mode -- kept by the beacon Basler server on the camera PC in `basler_server_defaults.json`, and what `camera_stream` per-shot grabs read) also work while liveOD holds the camera, and while it is closed on liveOD: the store is the beacon server's, nothing touches the device.  They are refused for the camera a run holds, and the viewer asks the server before every Save.
 
 ---
 
@@ -520,7 +586,8 @@ Another experiment sent INIT_RUN while this one was running, and took liveOD ove
 | **LiveODClient** | In the experiment process; finds liveOD automatically over the network and sends run/shot events |
 | **CameraBaby** | Per-run thread that gets the camera, captures images, and hands them to the image writer; reports "ready" once the driver says the acquisition is armed |
 | **CameraNanny** | Opens the cameras (one per key, kept open between runs) and re-applies every setting of the run to them at the start of each run |
-| **ImageWriter / WriteReport** | Writes each frame into the HDF5 file under its index; counts what was written and what was not, for END_RUN's completeness check |
+| **ImageWriter / WriteReport / PutReport** | The run's one writer thread: each camera frame into the HDF5 file under its index, and every array the experiment pushes during the run at its slot; counts what was written and what was not, for END_RUN's completeness check |
+| **RunFile** | The run's file as the server sees it: reserved, the writer started and finished, saved (on a thread, polled by the experiment) or discarded |
 | **Analyzer** | Computes OD from raw images and updates the live display |
 | **LiveODViewer** | The GUI display — OD image, projections, atom number, fits |
 | **RemoteViewerWindow** | Standalone viewer window that connects to the server over the network; runs on any machine |
