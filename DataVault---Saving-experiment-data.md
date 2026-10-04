@@ -180,6 +180,23 @@ Runs saved before this was enabled have the un-squeezed shape on disk;
 `atomdata` drops the trailing size-1 axes at load time, so `ad.data.<key>` is
 `(*xvardims)` for old and new files alike.
 
+## Host-filled containers and data written during the run
+
+`self.data.add_host_data_container(per_shot_shape, dtype, fill_value)` is a
+container a **host thread** fills (`put_shot_data_host(idx, value)`): any numpy
+dtype, never shipped through the kernel. The auxiliary camera streams use it for
+their frames (`uint8`, fill 0) and their per-shot records (float64, fill NaN).
+`fill_value` is what a shot that never got data reads back as, in the file too:
+liveOD pre-allocates every container at INIT_RUN with it.
+
+Since 2026-10-03 a container's value can go into the run's file while the run is
+on, instead of travelling in END_RUN: `self.push_shot_data([(dc, value)])` from
+any host thread sends it to liveOD (`PUT_DATA`), which writes it at the slot the
+shot has once the run is unshuffled. The camera streams and the scope reader do
+this for every shot, so END_RUN carries no copy of those containers. A push
+liveOD refuses falls back to END_RUN; nothing is lost either way. See the liveOD
+page, *Data pushed during the run*.
+
 ## Getting the data back in analysis
 
 Containers show up on the loaded `atomdata` object under their keys:
