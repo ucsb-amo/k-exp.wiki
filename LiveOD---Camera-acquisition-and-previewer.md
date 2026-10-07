@@ -115,7 +115,10 @@ Use `suppress_live_od=True` for purely hardware-control runs where imaging is no
 | **ROI dropdown** | Selects the region of interest used for OD display and fitting |
 | **OD sliders** | Adjust the colourmap min/max for the OD image |
 | **Clear** | Clears the current plots |
-| **Reset zoom** | Resets plot axes to their default range |
+| **R** (key) | Resets the zoom to the whole image (the toolbar's Fit button was removed 2026-10-06) |
+| **Live plot** | Per-shot scalars against the shot or the xvar: atom number, OD, fit widths and amplitudes, and since 2026-10-06 the fit centre on the camera frame (crop origin + centre, so moving the ROI does not move it) |
+| **Adjust (N)** | The adjust panel for the run's `self.adjust(...)` params; raises the panel if it is already open |
+| **Diagnostics** (and any other tool-window button) | Starts one of the lab's tool windows as a process of its own (`LiveODConfig.tool_windows`, kexp's list in `kexp/config/live_od.py`), in the acquisition window and the remote viewer alike. Nothing the tool does lands on liveOD's GUI thread, and closing liveOD leaves it open; a second click while it runs says so. Since 2026-10-06; in kexp the one tool is the [Diagnostic viewer](Diagnostic-images-and-auxiliary-camera-streams#watching-them-live-the-diagnostic-viewer) |
 
 ---
 
@@ -349,9 +352,12 @@ trace is in the file.
 
 **A run that saves nothing** (`save_data=False`) pushes too.  liveOD takes the
 arrays, writes nothing, keeps the latest of each key (`GET_AUX_DATA` returns
-them) and sends every one out on its broadcast as `AUX_DATA` — the hook for a
-live diagnostic view or a derived quantity.  A saving run broadcasts them as
-well.
+them) and announces each push on its broadcast as `AUX_NOTICE` — key, slot,
+shape and dtype, no arrays — the hook for a live diagnostic view or a derived
+quantity (the [Diagnostic viewer](Diagnostic-images-and-auxiliary-camera-streams#watching-them-live-the-diagnostic-viewer)
+is built on it).  A saving run announces them as well.  `AUX_NOTICE` replaced
+`AUX_DATA` (2026-10-02..05), which carried every array to every subscriber and
+slowed the GUIs down.
 
 **Fallbacks.**  A push liveOD refuses, or that fails on the way, makes that key
 travel in END_RUN as before, so nothing is lost either way.  A client from
@@ -460,8 +466,9 @@ c._send_recv({"tag": "GET_AUX_DATA"})   # the latest array pushed under each key
 
 The broadcast (`live_od_broadcast`, ZMQ PUB) carries `OD_IMAGE`, `SHOT_SCALARS`,
 `SHOT_PROGRESS`, `RUN_STATE`, `RUN_DONE`, `CAMERA_STATE`, `MARKERS`, `LOG_MSG`,
-a `HELLO` heartbeat and, since 2026-10-04, `AUX_DATA` for every array pushed
-during a run (`run_id`, `key`, `index`, `array`).
+a `HELLO` heartbeat and, since 2026-10-05, `AUX_NOTICE` for every push during a
+run (`run_id`, `t`, `items` with each key, slot, shape and dtype — no arrays;
+`GET_AUX_DATA` on the command socket returns the latest array of each key).
 
 `.claude/skills/run-experiment/scripts/run_log.py` is the command-line form. The
 buffer starts when the server starts; the rotating file `~/.waxx/logs/live_od.log`
@@ -526,7 +533,7 @@ The lock files live in `%LOCALAPPDATA%\waxx\device_locks`.  The OS drops a lock 
 - The file records them in `camera_overrides` with `origin: "persist"` and `persist_since`; `atomdata` prints its banner.  `camera_params/` stays what the experiment asked for.
 - Persist is off again after a liveOD restart, and when you untick it.  Other programs cannot change a persisted field.
 
-**The live view** (🎥, or the Live view button) is its own window, one dock per camera.  Each frame carries a banner: amber **"LIVE — not recorded"**; teal **"RUN 80713 — recorded, view only"** for frames a run took (they are shown too, read-only); **"RUN (unsaved) — not recorded, view only"** for a `save_data=False` run.  It draws at most 10 frames/s, 2 frames/s while a run is going.  Opening a view starts the camera's live stream; closing the last view stops it a moment later, unless another program (the spot finder) still asks for it or a run holds the camera.  Stop live gives back liveOD's own request only.
+**The live view** (the camera button's 🎥; the toolbar's Live view button was removed 2026-10-06 when the tool-window buttons arrived) is its own window, one dock per camera.  Each frame carries a banner: amber **"LIVE — not recorded"**; teal **"RUN 80713 — recorded, view only"** for frames a run took (they are shown too, read-only); **"RUN (unsaved) — not recorded, view only"** for a `save_data=False` run.  It draws at most 10 frames/s, 2 frames/s while a run is going.  Opening a view starts the camera's live stream; closing the last view stops it a moment later, unless another program (the spot finder) still asks for it or a run holds the camera.  Stop live gives back liveOD's own request only.
 
 **Other programs.**  Any program, on any PC (a Camera Viewer, the spot finder), may change a camera's live settings and ask for its live stream (START_LIVE; the Camera Viewer's **Live** button) while no run holds the camera; the stream stops when the last program that asked lets go, and a run's lock (from INIT_RUN) refuses both and ends every request.  Neither opens a camera liveOD has closed.  Only programs on the camera PC may snap, rename or take (relinquish) a camera.  Owner-only fields (the Andor's cooler, fan and temperature setpoint), persisted fields and the EM-gain unlock are changed only in liveOD's own settings.  The Camera Viewer's **Save** / **Load** of a Basler's saved defaults (ROI box, gain, exposure, trigger mode -- kept by the beacon Basler server on the camera PC in `basler_server_defaults.json`, and what `camera_stream` per-shot grabs read) also work while liveOD holds the camera, and while it is closed on liveOD: the store is the beacon server's, nothing touches the device.  They are refused for the camera a run holds, and the viewer asks the server before every Save.
 

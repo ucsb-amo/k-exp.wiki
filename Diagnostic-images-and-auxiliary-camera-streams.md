@@ -73,6 +73,34 @@ END_RUN stays small whatever the run's length. A camera that is the run's
 acquisition camera, or shares its trigger line, gets a placeholder (`img_<name>`
 is a 1-byte stand-in, the record NaN) and a one-line note at the start.
 
+## Watching them live: the Diagnostic viewer
+
+`kexp.util.guis.diagnostic_viewer` (2026-10-05) shows, shot by shot while a run
+goes, the MOT, GM and 2D-MOT fluorescence frames and, for every diagnostic frame
+(those and the MOT / GM beam frames on the xy and z Baslers), the count of the
+latest shot and of the run so far against a saved reference. liveOD's broadcast
+announces each pushed frame (`AUX_NOTICE`, no arrays); the viewer then fetches
+the latest frame of each announced key with its `_meta` record from liveOD
+(`GET_AUX_DATA`), on one thread that merges requests so it never queues up behind
+itself on the server's request thread. The numbers are over the frame as the run
+stores it, in camera counts, nothing subtracted; a frame is compared only with a
+reference taken at the same exposure and gain (a total only with one of the same
+frame size); a frame liveOD never received — a placeholder, a dropped frame, a
+cleared warm-up slot — is shown as missing, never as zero. A `save_data=False`
+run shows too.
+
+References are saved from the viewer, one CSV row each (newest first) at
+`kexp.config.ip.DIAGNOSTIC_REFERENCE_CSV_PATH` (`<data>/diagnostic_reference.csv`):
+per frame key, the mean and spread of the per-shot counts over the last frames at
+the current settings, with their exposure, gain and frame size.
+
+Open it from liveOD's **Diagnostics** toolbar button (in the acquisition window
+and the remote viewer alike; each such tool window runs as a process of its own,
+`LiveODConfig.tool_windows`), from the client dashboard's **Diagnostic Viewer**
+panel, with `_bat/diagnostic_viewer.bat`, or with
+`python -m kexp.util.guis.diagnostic_viewer`. Tests:
+`k-exp/tests/test_diagnostic_viewer.py`.
+
 ## Any other camera: `camera_stream`
 
 ```python
