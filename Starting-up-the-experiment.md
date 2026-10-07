@@ -65,6 +65,16 @@ The dashboard also embeds a few client-only panels for one-stop control:
 > shortcut. Use the per-panel Start / Stop / Restart buttons in the dashboard if
 > you need to recycle an individual server (e.g. to free a COM port).
 
+A panel is either docked in the dashboard or popped out: **⧉** in its header
+moves it into a window of its own (own taskbar button, can sit on another
+monitor); **⧉** again, or closing that window, puts it back.
+
+**Taskbar.** Every GUI has its own taskbar button. The terminal windows behind
+them (the dashboard's, titled "Dashboard", liveOD's and every other GUI's)
+share one terminal button instead of sitting next to their GUIs. A new GUI
+joins by calling `waxa.taskbar.group_console()` next to its
+`SetCurrentProcessExplicitAppUserModelID`.
+
 ## 2. Launch the LiveOD Server (on kong)
 
 **Required for any experiment that saves data.** If `save_data=True` and no
