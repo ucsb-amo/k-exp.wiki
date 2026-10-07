@@ -107,6 +107,31 @@ class capture_data(EnvExperiment, Base):
 - Inside the kernel, write the current shot's values into `container.shot_data`. The container knows which scan step you're on and stashes it in the right place. (Convenience `put_data()` / `put_data_1d()` / `put_data_2d()` methods also exist on each container if you prefer a method call.)
 - If you write to a container twice on the same shot, the last write wins.
 
+## Containers every run has
+
+Declared in `kexp/config/data_vault.py` (see the file for the full list):
+
+| Key | Per shot | Written by |
+|---|---|---|
+| `apd` | APD integrator voltage | imaging code that reads the APD |
+| `post_shot_absorption` | `[v_up, v_down, v_light, v_dark]` | `tof_apd_abs_image` |
+| `b` | magnetometer \|B\| (G); 0. = not read | `read_magnetometer`, start of each shot |
+| `i_outer_imaging` | outer-coil current at the first camera trigger (A) | `record_imaging_conditions` |
+| `frequency_detuned_raman` | Raman laser frequency − `p.frequency_raman_wavemeter_reference` (Hz) | `read_raman_wavemeter`, start of each shot |
+| `frequency_raman_detuning_std` | sample std of the readings averaged (Hz) | same |
+| `frequency_wavemeter_405/980`, `frequency_siglent_405/980` | Rydberg lock readings; 0. = not read | `RydbergBeamBase.lock_status` |
+
+**Raman laser frequency.** At the start of every shot (after the magnetometer read), the
+experiment asks the Bristol wavemeter server (`GET_AVERAGE`) for the mean and sample std of its
+last `p.N_raman_wavemeter_avg` (20) readings no older than `p.t_raman_wavemeter_max_age` (10 s).
+The server takes a reading about every 0.2 s, so the value describes the ~4 s **before** the shot,
+not the Raman pulse itself. The reference is `p.frequency_raman_wavemeter_reference` = 389.28617 THz
+(K-39 D1, the Bristol GUI's f₀), so absolute frequency = `frequency_detuned_raman` + reference.
+Fewer fresh readings than asked are averaged as they are; none — server down, a server too old to
+know `GET_AVERAGE` (restart it from the Server Dashboard), or a disconnected wavemeter — stores 0.
+in both containers. The read never slows a run: one request with a 0.5 s deadline, and after a
+failure it is skipped for 30 s (`waxx.util.guis.bristol.bristol_wavemeter_client.BristolAverageReader`).
+
 ## Adding a new container
 
 ### Globally (for data used across many experiments)
