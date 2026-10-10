@@ -1,0 +1,547 @@
+# Run queue (kq) and the monitor server
+
+Since 2026-10-09 the K machine has a **run queue**. It lives inside the **monitor server**, the
+same process the Server Dashboard already runs to own the device-state file (see
+[Real-time device control (Monitor)](Real-Time-Device-Control-(Monitor))). You hand it experiment
+files; it runs them one at a time with `artiq_run`, on kong, as soon as the machine is free.
+
+**`ar` is now the queue.** Since 2026-10-09 20:54:47 the `ar` shortcut runs `kq run`, the queue's
+client: `ar my_expt.py` queues the file, waits for its turn, prints the run's output as before
+(`Run ID: N` included) and exits with the run's exit code. The old direct path is still there as
+**`ar_direct`** (`artiq_run --device-db %db%`).
+
+> Status: phase 1 is live and was tested on hardware on 2026-10-09, 20:25-20:37 (details in
+> [What was verified](#what-was-verified)). Phase 2 and some phase 1b items are **not built**; see
+> [Not yet](#not-yet).
+
+Contents: [Why](#why) - [Using it](#using-it) - [How it works](#how-it-works) -
+[What changed for existing workflows](#what-changed-for-existing-workflows) -
+[Troubleshooting](#troubleshooting) - [Not yet](#not-yet) - [Code map](#code-map)
+
+---
+
+## Why
+
+Before the queue, every launcher (a person's `ar`, the agents' `run_lock.py`, the monitor server's
+TOF loop, notebooks and ExptBuilders) decided for itself whether the machine was free, and a run
+belonged to the terminal that started it. That gave three recurring problems:
+
+- **Idle machine.** A chain of runs waited on whoever was supposed to launch the next one (an agent
+  stuck on a permission prompt, a closed notebook). The queue launches the next job itself.
+- **Several authorities.** Each launcher read liveOD in its own way. Now there is one gate (the
+  shared classifier, `run_gate.classify`) and one process that launches (the monitor server).
+- **Killed runs.** Killing the terminal, notebook or agent that started a run killed the run.
+  A queued job is started *detached* by the server, so nothing on the submitting side can kill it,
+  and the queue never kills anything either: cancelling a running job goes through liveOD's Abort.
+
+One process per chain: the monitor server is the only thing that launches queued runs, it runs
+them strictly one at a time, and it keeps its records on kong's local disk.
+
+---
+
+## Using it
+
+### Submitting
+
+```
+ar my_expt.py                       # = kq run my_expt.py: queue it, follow it, exit with its code
+kq run my_expt.py                   # the same, by name
+kq run my_expt.py n=3 -- -c MyExpt  # experiment arguments as artiq_run takes them
+kq submit my_expt.py                # queue only, do not follow (= kq run --detach)
+kq run my_expt.py --label tof_scan  # a short name for listings and the log file name
+```
+
+`kq run` first prints one line, `[kq] job <id> queued (position k; <why it waits>)`, then the
+job's output exactly as the experiment writes it, then exits with the job's result (see
+[Exit codes](#exit-codes)). Words after the file (`key=value`) and everything after `--` go to the
+experiment; words starting with `-` must go after `--`, except negative numbers.
+
+The queue refuses an argument or path that contains any of `& | < > ^ % " !` (for example
+`x=50%`, which `artiq_run` itself accepts), and one that ends in a backslash. Such a run has to go
+through `ar_direct`.
+
+Options of `run` / `submit` / `insert`:
+
+| Option | Meaning |
+|---|---|
+| `--label L` | a short name (default: the file's stem) |
+| `--at HH:MM` or `--at EPOCH` | not before this time (local `HH:MM` is the next such time, so a time already past today means tomorrow) |
+| `--depends-on ID [ID ...]` | only after these jobs have **saved**; if one ends failed / cancelled / skipped, this job is skipped |
+| `--repeat N` | N runs of the file, one job each, in a chain (named `repeat-<first id>` unless `--chain` is given) |
+| `--chain NAME` | jobs of a chain stop together: when one fails or is skipped, the chain's other queued jobs are cancelled |
+| `--no-stop-on-failure` | a failed job does not cancel the rest of its chain |
+| `--priority N` | only a placement hint within the owner's block (higher first); it never reorders the queue later |
+| `--at-end` | put a person's job at the end instead of ahead of the queued agent jobs |
+| `--no-write-back` | veto the experiment's calibration write-back (the job runs with `WAXX_CAL_NO_WRITE_BACK=1`; see [Calibration write-back](Calibration-write-back-(waxx.calibration))) |
+| `--allow-drift` | run even if the file changed after submit (otherwise such a job is skipped at launch) |
+| `--cwd DIR` | working folder on kong (default: the file's folder) |
+| `--agent` | an agent's job (same as `WAXX_OWNER=agent` in the environment) |
+| `--detach` | (`run`, `insert`) submit only, do not follow |
+
+Examples:
+
+```
+kq submit calib_rabi.py --label rabi
+kq submit hf_bec_scan.py --depends-on 41            # only once job 41 has saved
+kq submit tof_check.py --at 23:30                   # not before 23:30
+kq submit ramsey.py --repeat 5 --chain ramsey_night # five runs; one failure stops the rest
+```
+
+### The order, positions, insert and move
+
+The queue has an explicit order. The next job to launch is the *eligible* job nearest the front.
+Due times, dependencies, pauses and the hold only *gate* a job; they never reorder the queue.
+
+- A new job goes to the end, except that **a person's job is placed ahead of every queued agent
+  job** (unless `--at-end`). An agent can never place a job ahead of a queued person's job (its
+  position is moved to just after the last one, and the reply says so).
+- Positions count from 1 (the front), as `kq list` shows them.
+- `kq insert <file.py> --at-index N | --before ID | --after ID` submits at a position.
+  `--before` / `--after` are **positions only**; a dependency is `--depends-on`.
+- `kq move <id> --to N | --before ID | --after ID` moves a queued job. Launching or running jobs
+  never move. An agent may move only agent jobs.
+- `kq edit <id> ...` changes a queued job: `--argv`, `--label`, `--depends-on` /
+  `--depends-on-none`, `--chain`, `--stop-on-failure` / `--no-stop-on-failure`, `--no-write-back` /
+  `--write-back-default`, `--at` / `--no-at`, `--allow-drift` / `--no-allow-drift`, and
+  `--pause` / `--unpause` (pauses that one job only).
+
+### Looking at it
+
+```
+kq list                 # the jobs (queued, in the slot, the last 10 ended) and the queue's state
+kq list --all           # every job the server keeps
+kq show 42              # one job: why it waits, its record, its last output lines
+kq tail 42 -f           # its log so far; -f follows it to the end
+kq status               # the queue's state only (exit 0 free, 5 busy)
+```
+
+`kq list` shows each job's position, submitter, experiment class (read from the file with `ast`,
+never imported), an estimate marked `est.` (the median duration of the last saved runs of the same
+file, or liveOD's shot count for the running job: an estimate, not a promise) and why it waits.
+A `*` after the label marks a queued job whose file changed since submit.
+
+**`kq status` is not machine occupancy.** It reports the queue only (a job in the slot, or a
+person's hold). It never asks liveOD, the run fence or the run loops, so a direct `artiq_run` run
+or a run loop does not show in it. For "is the machine free?" use the Server Dashboard (liveOD and
+the monitor panel) or, for agents, the run-experiment skill's `occupancy.py`, which asks liveOD,
+the fence, the loops, the hold and the queue together (`run_gate.assess`).
+
+### Owners: person and agent
+
+Every job and every request that changes something carries an **owner**: `person` or `agent`.
+kq acts for a person unless the environment says `WAXX_OWNER=agent` (or `--agent` is given).
+Claude sessions get `WAXX_OWNER=agent` from the workspace `.claude/settings.json`. An agent's jobs
+show `WAXX_AGENT_LABEL` as their submitter when it is set; a person's show `user@host`.
+
+What an agent may not do: cancel, move or edit a person's job; release a person's hold; resume
+(or replace) a person's pause. The server refuses these and kq prints the refusal.
+
+### Cancel
+
+```
+kq cancel 42            # asks first when the job is running
+kq cancel 42 --yes
+```
+
+- **A queued job** is cancelled at once. Nothing else is touched.
+- **A running job is never killed.** The queue sends liveOD's **Abort** (a `RESET` naming that
+  job's run id, source `queue`), but only if liveOD's run in progress is that job's run. The run
+  stops at its next shot and **liveOD discards its data file**, exactly as for the Abort button.
+  The job stays `running` until its process ends, then ends `cancelled` (or `saved`, if it saved
+  before the Abort reached it). There is no "stop but keep the data" yet (see [Not yet](#not-yet)).
+- Ctrl-C in `kq run`: while the job is queued it cancels it (and any later jobs of the same
+  submission still queued). While it runs, kq asks once on a terminal "abort the run? it discards
+  its data file [y/N]"; anything but `y`, or no terminal, leaves the run going and prints how to
+  follow or cancel it. A second Ctrl-C while following an abort just leaves.
+
+### Pause, hold, release
+
+```
+kq pause [--all] [--reason R]   # stop launching agent jobs (--all: every job); the running one is not touched
+kq resume [--all]
+kq hold [reason]                # a person's hold: agents' jobs wait
+kq release                      # lift it
+```
+
+The **person hold** means "a person has the machine". While it is on:
+
+- agent jobs in the queue wait (a person's own queued jobs still go);
+- the monitor server's run loops (the TOF loop) end after their run in progress and do not start;
+- the agents' occupancy check reports the machine busy (`held`).
+
+It never expires and never lifts by itself (the server logs a reminder every 30 min). Only a
+request releases it, and an agent may not release a person's hold. It is kept in
+`person_hold.json` next to the queue's files, so a server restart does not drop it; if that file
+cannot be read, the server starts **held** and a person must release it.
+
+Ways it goes on: `kq hold`, the **Hold - a person has the machine** button on the Device Control
+GUI's Sequences tab (or the hold row in the monitor panel's Queue tab), and **a person's Reset in
+liveOD** (see [Person hold rules](#person-hold-rules)).
+
+### Where the logs live
+
+Everything is on **kong's local disk**, in the queue folder of the account that runs the Server
+Dashboard: `~/.waxx/run_queue` by default (`WAXX_RUN_QUEUE_DIR` moves it).
+
+| File | What |
+|---|---|
+| `queue.json` | every job not yet ended plus the last 500 ended ones (atomically replaced on every change) |
+| `journal.jsonl` | one line per transition, append only (every job, forever) |
+| `logs/<id>_<label>.out` | the job's stdout and stderr, as the experiment printed them, after two header lines (`-- run queue ...` and `$ <command>`) |
+| `person_hold.json` | the hold |
+
+The same transitions also go to the monitor server's ops journal (`LOG_DIR/ops_journal/`, kinds
+`run_queue_*`). `kq tail <id>` and the panel's **Show log** read a job's log over the network from
+any PC.
+
+### The monitor panel in the Server Dashboard
+
+The dashboard runs the monitor server headless; its panel (the `monitor` entry) shows three tabs
+over the network, from any PC:
+
+- **Queue** - the queue's state pill (idle / running / launching / waiting / paused / held), the
+  alarm banner, the person hold with Hold / Release, Pause / Resume for agent jobs and for all
+  jobs, a note when the queue will start a run loop again, and one row per job (place, id, state,
+  owner / submitter, label, class with `[cal]` when it declares calibrations, file, run id,
+  priority, due, after / chain, estimate, a source-changed warning, why it waits, when and by
+  whom). On the selected job: Cancel (asks first; for a job in the slot the question says liveOD's
+  Abort discards that run's file), Move up / down / to top / to bottom, Edit, Show log, Copy kq
+  command.
+- **State** - the monitor experiment's state, the trust flag, the run fence, the run loops (the
+  Sequences tab's cards, Start / Stop), the held connections (tweezer AWG), the SLM reinit lease and
+  the last ops-journal records.
+- **Monitor** - the monitor experiment's big READY / LOADING / NOT READY button.
+
+The Device Control GUI's Sequences tab shows one line about the queue under the hold row; the
+queue itself is driven from this panel or with `kq`.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | the job saved (`run`, `tail -f`); the request was done; `status`: queue free |
+| 1 | the job failed without an exit code of its own (including exit 0 while liveOD did not save) |
+| N | the job failed with the experiment's own exit code N |
+| 2 | bad command line |
+| 3 | the job was cancelled or skipped |
+| 4 | no run queue is beaconing (no monitor server, or one without a queue) |
+| 5 | `status` only: queue busy (a job in the slot, or a person's hold) |
+| 6 | the queue refused the request, or the monitor server did not answer |
+| 130 | interrupted (Ctrl-C) |
+
+An experiment's own exit code is passed through, so 3-6 could in principle also be one; `kq show
+<id>` tells. kq never falls back to a direct run: with no queue it exits 4 and says to use
+`artiq_run --device-db %db% <file>` or start the Server Dashboard.
+
+---
+
+## How it works
+
+### The slot and the jobs
+
+A job is one run of one file: its absolute path on kong and the file's SHA-256 at submit, extra
+`artiq_run` arguments, working folder, label, owner, priority, optional due time, the jobs it
+depends on, an optional chain, and the submitter's write-back veto. States:
+
+```
+queued -> launching -> running -> ending -> saved | failed
+queued -> cancelled | skipped          (never launched)
+running -> cancelled                   (liveOD's Abort, then its process ended)
+```
+
+There is **one slot**. A queued job is *eligible* when its due time has passed, every dependency
+has saved, it is not paused (by itself, by "all", or - for an agent's job - by "agent"), and - for
+an agent's job - no person's hold is on. The server's watch thread calls the queue every 0.5 s;
+the queue polls liveOD at most every 2 s, and afresh before a launch, an Abort and reading an
+outcome.
+
+### The gate
+
+The next job launches only when the previous job's process has exited and the machine is free:
+
+1. the server is not restarting and its `queue.json` can be saved;
+2. nothing of the server's own holds the machine (a state reset, the monitor starting);
+3. no run loop is active (see [Loops](#run-loops-and-the-owner-rule));
+4. liveOD and the run fence, read by the shared classifier `run_gate.classify`, say free.
+
+The classifier's states:
+
+| State | Meaning | Waivable by the queue |
+|---|---|---|
+| `free` | no run in progress, no Abort pending, no fence | - |
+| `live` | liveOD is saving, or a run is in progress and alive by its timing (a shot within max(120 s, 5 shot periods), or no shot yet within 600 s of INIT_RUN), or a run announced itself to the monitor server | no |
+| `reset_pending` | an Abort is pending in liveOD | only if the run's process is known dead **and** the run has no data (0 shots, 0 frames, 0 pushed arrays) |
+| `dead_client` | a run is in progress, no Abort, and its process is known dead (or liveOD heard it exit) | yes: the next INIT_RUN supersedes it; its file is closed with what it has, not deleted |
+| `wedged` | a run is in progress, nothing has happened for longer than the limits, and its process is alive or cannot be checked | no: a person must look |
+| `unknown` | POLL failed or the fence could not be read | no |
+| `held` | a person's hold (reported by `assess` / occupancy, not by `classify`) | no |
+
+"Known dead" needs the run's `client_pid`, its `client_host` equal to this machine, and Windows
+saying the process has ended (or the pid now belongs to another process: creation times differ).
+A run from another PC is never "known dead". A waived run is logged and journaled
+(`run_queue_waived`).
+
+An eligible job waiting more than 10 min with nothing running, while the gate is *blocked*
+(anything but a legitimately busy machine), raises an **alarm**: one WARNING and journal record per
+10 min, `alarm` in the status and a banner in the Queue tab, cleared by the next launch.
+
+### Launch, launcher tags and liveOD's fields
+
+At launch the file's SHA-256 is computed again. A file changed since submit is **skipped**
+("source changed since submit") unless the job allows drift. The job is saved as `launching`
+*before* its process starts, so a server that dies in between never launches it twice.
+
+The command is the monitor server's direct command, `%kpy% & artiq_run --device-db "%db%" <file>
+<argv>` (`monitor_manager.ar_command`; it no longer uses `ar`, or the monitor would queue behind
+itself). The job's environment adds:
+
+| Variable | Value | Used by |
+|---|---|---|
+| `WAXX_LAUNCHER` | `kq` | the experiment sends it to liveOD at INIT_RUN (`launcher`); a queue-launched run does not restart the monitor at its end |
+| `WAXX_QUEUE_JOB` | `<id>:<token>` | sent at INIT_RUN (`queue_job`), so the queue knows which liveOD run is its job's |
+| `WAXX_OWNER` | the job's owner | |
+| `WAXX_CAL_NO_WRITE_BACK` | `1` when the submitter vetoed write-back | the calibration emit |
+| `PYTHONUNBUFFERED`, `PYTHONIOENCODING` | `1`, `utf-8` | the log is written as printed, in UTF-8 |
+
+With any `WAXX_LAUNCHER` set, an experiment always prints `Run ID: N` (whatever `WAX_VERBOSITY`),
+so launchers can read it from the output. The launchers liveOD knows are `run_lock`, `run_loop` and
+`kq` (`run_gate.KNOWN_LAUNCHERS`).
+
+Since 2026-10-09 every experiment sends at INIT_RUN, and liveOD's `POLL` reports, the run's client:
+`client_pid`, `client_host`, `client_started` (the process creation time), `launcher` and
+`queue_job`. The queue matches its job to liveOD's run by `queue_job`; the `Run ID:` line in the
+log is the fallback. See [LiveOD](LiveOD---Camera-acquisition-and-previewer) for the other new POLL
+fields.
+
+### Detached launch and re-adoption
+
+The Server Dashboard stops and restarts its servers with a process-tree kill. So that a job
+outlives the monitor server, the server starts a short-lived *launcher* process
+(`python -m waxx.util.device_state.detached`), which starts `cmd /c <command>` with its output
+appended to the job's log, in a new process group with no window, prints the pid and exits once the
+server holds a handle to the process. The job's parent is then gone and it is outside the server's
+tree. Nothing in this path ever terminates a process.
+
+At a server restart the queue reads `queue.json` back:
+
+- a `running` job whose process is still alive (same pid **and** same creation time) is adopted and
+  followed as before;
+- a `running` job whose process is gone is judged from liveOD's record (saved, or failed "server
+  restarted; process gone");
+- a job left `launching` is never launched again; it is looked for in liveOD for up to 300 s, then
+  ended failed.
+
+(This is the code's design. A job surviving a dashboard restart of the monitor server was not part
+of the 2026-10-09 hardware test.)
+
+A finished job is judged as the run loop judges its runs: exit code 0 **and** liveOD's outcome
+"saved" means saved; anything else is failed, with the reason. If a job's process exits while
+liveOD still has its run open, the queue tells liveOD the run exited (RUN_EXITED on the process's
+behalf; liveOD refuses that for a run with data while an Abort is pending).
+
+### Person hold rules
+
+- A **person's Reset in liveOD** (the window's Reset / Abort button, or a remote RESET with source
+  `person` or no source) sets the hold. liveOD counts every Abort by source (POLL `reset_counts`,
+  `reset_count`, `last_reset`), so the server sees even a quick Reset that liveOD cleared again
+  between two polls. With the current liveOD this applies **whatever run the Reset was for**,
+  including an agent's queued run.
+- The one exception: a person presses Reset while **the person's own queued job** is launching and
+  has no run id yet. That is taken as that job's cancel (the queue sends liveOD's Abort once the run
+  has an id), and no hold is set.
+- The queue's own Abort (source `queue`, a `kq cancel`) and an agent's (source `agent`,
+  `reset_liveod.py --own-run`) never set it. Neither does liveOD's own abort of a run whose data
+  file is unusable (source `liveod`).
+- A hold set by a Reset is a person's hold: only a person releases it (`kq release`, the Release
+  button).
+- An older liveOD without the counts is watched by the level of `reset_requested`; that fallback
+  exempts runs the queue launched for an agent. It misses a Reset cleared between two polls.
+
+### Run loops and the owner rule
+
+The monitor server's run loops (the BEC TOF loop, the file-picker "Experiment loop") record who
+started them: `person`, `agent` or `queue`. A `run_loop` start request **without `"owner":
+"agent"` is a person's loop** (the Device Control GUI sends `person`; the skill's `loop_ctl.py`
+sends `agent`).
+
+- When a job is eligible and a loop is active, the queue asks the loop to stop gracefully (its run
+  in progress finishes and saves; no monitor start), remembers it, and runs its jobs.
+  **A person's job stops any loop. An agent's job stops only a loop that the queue or an agent
+  started; it waits behind a person's loop**, for as long as that loop runs.
+- When no job is eligible or running any more, with no hold and nothing paused, the queue starts
+  the loop it stopped again (owner `queue`). A loop that latched off, or that someone else stopped
+  in the meantime, is not started again.
+- A loop's Start is refused while a job is in the slot or eligible now (jobs due later, held or
+  paused leave it alone).
+
+### Monitor restart on drain
+
+A queue-launched run does not restart the monitor at its end (`WAXX_LAUNCHER=kq`; the experiment
+prints a one-line note), because the next job follows at once. When the queue has launched jobs and
+has none left to run (and no loop to restart), it asks the server to start the monitor. A monitor
+restart that someone asks for while a job is in the slot or about to launch is deferred until the
+queue runs out; a *blocked* gate (liveOD unreachable, a wedged run) never defers it.
+
+### Restarting the monitor server
+
+The dashboard's Restart / Stop on `monitor` (they ask first) is a process-tree kill: the
+registry gives the monitor server no shutdown request, so whatever the server is doing is cut off.
+`restart_on_crash` is off for it, so a server that dies on its own stays down until someone
+presses Start. A job already running is detached and is not in that tree. The clean way is the
+server's own request:
+
+```python
+from waxx.util.comms_server.comm_client import MonitorClient
+MonitorClient().request({"type": "server", "action": "restart",
+                         "by": "me@kong", "owner": "person"}, attempts=1)
+```
+
+- It is refused in the server's first 12 s, while a queue job is in its slot, while a loop has a run
+  in progress, and while the monitor experiment is starting. An active loop between runs is stopped
+  first (the request is refused if it does not stop in time).
+- Accepted: no job launches any more, the loops end, held connections (the AWG agent) are released,
+  the journal records `server_restart_requested`, the reply goes out, and the process exits with
+  code **3**. From then until it exits, requests that would start work are refused with
+  `server is restarting`; reads (list, show, tail, status) are still answered.
+- The dashboard's supervisor starts a server that exits with code 3 again (after 0.5 s), whatever
+  its crash policy, provided it ran at least 10 s; more than 3 requested restarts within 5 min
+  marks it FAILED. Run without the supervisor (the GUI launcher, a terminal), exit 3 is just an
+  exit.
+- `"action": "shutdown"` does the same and exits 0 (not restarted).
+
+There is no `kq` command for this yet. (The restart request was landed before the 2026-10-09
+hardware test; that test restarted the whole Server Dashboard instead.)
+
+---
+
+## What changed for existing workflows
+
+- **`ar <file>.py` queues.** It returns only when the job has waited its turn and ended. The job's
+  stdout and stderr are merged into one stream; `Run ID: N` lines still parse; kq adds `[kq] ...`
+  lines and the log's two header lines. The job's stdin is empty, so an experiment that calls
+  `input()` cannot run through the queue.
+- **`ar_direct <file>.py`** (and `artiq_run --device-db %db% <file>.py`) is the direct path,
+  outside the queue, as `ar` was before. Nothing gates a direct run: check the Queue tab or
+  `kq list` first. A direct run started while a queue job runs takes over liveOD the way any second
+  run does (see "Run identity" on the [LiveOD](LiveOD---Camera-acquisition-and-previewer) page).
+  To undo the flip: rename `ar.lnk` away and copy `ar_direct.lnk` to `ar.lnk`
+  (`k-exp/kexp/_bat/shortcuts/README.md`).
+- **`ar` is a `.lnk`, not a `.bat`**, because after a Ctrl-C cmd's "Terminate batch job (Y/N)?"
+  loses kq's exit code. `kq.bat` and `ar_queue.bat` exist as terminal conveniences with that caveat.
+  `kq.exe` comes from `uv sync` (waxx's console script); another PC needs `git pull` and `uv sync`
+  before its `ar` works (not checked on other PCs).
+- **The file that runs is kong's copy.** kq makes a relative path absolute on your PC, hashes your
+  copy and sends the hash; the queue refuses the job if kong's copy at that path differs ("your copy
+  differs from kong's"), and refuses a file kq could not read from another PC.
+- **Roots.** The file must lie under `%code%` or `C:\lab\skynet_log` as seen on kong
+  (`WAXX_RUN_QUEUE_ROOTS`, `os.pathsep`-separated, overrides). A builder that writes its file to
+  `%TEMP%` is refused (exit 6).
+- **ExptBuilders and other `%kpy% & ar ...` callers** (M-LOOP interfaces, Rydberg and tweezer-balance
+  builders, notebooks; more than 20 places) now go through the queue: a person's job unless the
+  environment has `WAXX_OWNER=agent`, run in the file's folder on kong (or `--cwd`), and killing the
+  caller no longer ends the run (`kq cancel <id>` does, by liveOD's Abort). The shared builder file
+  `kexp/experiments/ml_expt.py` is hashed at submit and at launch: a job whose file changed in
+  between is skipped (exit 3). That does not protect against a write in the second or two between
+  the launch hash and `artiq_run` reading the file, and files imported from beside it are not hashed
+  at all. Give each builder a private file under `%code%` (or `C:\lab\skynet_log`) and do not
+  rewrite it while its job is queued or running.
+- **The agents' `run_lock.py` stays direct.** Since the flip it rewrites a command word `ar` (any
+  case, at the start or after `&` / `&&`) to the full `.venv\Scripts\artiq_run.exe --device-db
+  "%db%"` path and prints a note; its CLI, output and exit codes are unchanged. Other shapes (`call
+  ar`, `|| ar`, `(ar ...)`, `"ar"`, `ar.bat`) are not rewritten, go through the queue, and get a
+  warning.
+- **The agents' lab guard** asks for approval on `kq run|submit|insert <file>.py`, as it does for
+  `ar` and `artiq_run`.
+- **The monitor server's own launches** (the monitor experiment, the run loops, MOT Observe, the
+  queue's jobs) use `artiq_run` directly.
+
+---
+
+## Troubleshooting
+
+**My (an agent's) job just waits, and the reason says a loop "was started by a person".** By
+design: an agent's job never stops a person's loop. Either a person stops the loop (Sequences tab
+or State tab), or the loop was started without `"owner": "agent"` by a script and should have been
+started with it. Found on 2026-10-09: loops started by `loop_ctl.py` / TOF drivers carried no owner
+and counted as a person's. `loop_ctl.py` now sends `owner=agent`; other loop starters may not yet.
+
+**`server is restarting` (exit 6).** The monitor server accepted a restart request and is about to
+exit. Wait until the dashboard shows it running again (it is restarted 0.5 s after it exits, unless
+it was up less than 10 s), then submit again. Reads keep working meanwhile.
+
+**Agent jobs wait with "held: Reset in liveOD at HH:MM:SS".** Someone pressed Reset in liveOD and
+the server put on a person's hold. Only a person can lift it: `kq release` (as a person) or
+Release in the Queue tab / Sequences tab. Agents cannot and should not.
+
+**"your copy differs from kong's" / "could not be read to check that it matches" (exit 6).** You
+submitted from another PC and your file at that path is not byte-identical to kong's, or kq could
+not read it. Sync the file (git pull on kong, or copy it), or submit on kong.
+
+**"... is outside the folders the queue runs files from" (exit 6).** The file is not under
+`%code%` or `C:\lab\skynet_log` on kong. Move it there, or set `WAXX_RUN_QUEUE_ROOTS` in the
+monitor server's environment (that needs a server restart).
+
+**"no run queue is beaconing" (exit 4).** No monitor server answers (Server Dashboard down, or the
+monitor server stopped or crashed). Start it from the dashboard, or use `ar_direct` for a direct
+run.
+
+**"source changed since submit" (skipped, exit 3).** The file was edited between submit and
+launch. Submit again, or use `--allow-drift` if that is what you mean.
+
+**ALARM in the Queue tab.** An eligible job has waited more than 10 min with nothing running and the
+gate blocked. The banner says why (liveOD unreachable, a `wedged` run, an Abort pending on a run
+with data, ...). A person has to look; the queue does not waive those.
+
+**`kq status` says free but the machine is busy.** `kq status` is the queue only. Look at liveOD
+and the monitor panel (or `occupancy.py`).
+
+---
+
+## Not yet
+
+Not built as of 2026-10-09:
+
+- **Phase 1b follow-ups:** stop a running job but keep its data (`kq cancel --keep`: stop at the
+  shot boundary, saved as stopped early); the estimated start ignores a job's due time; the psutil
+  dependency.
+- **Phase 2:** splitting `prepare()` so the next run can compile while one runs (`precompile`, with
+  the wait-for-go at the socket to the core), and liveOD `RESERVE` / `START` of run ids ahead of the
+  start. Today a job's whole `prepare()` (liveOD INIT_RUN, the run fence, camera setup) happens only
+  after it is launched.
+- A `kq` command for the server restart request.
+- (From the plan, also not built: filler jobs instead of the special-cased TOF loop; the monitor,
+  MOT Observe and the SLM TTL pulser as internal jobs on the same slot.)
+
+---
+
+## What was verified
+
+On hardware, 2026-10-09 20:25-20:37 (Server Dashboard restarted first; the monitor server runs
+the queue):
+
+- `kq run` -> run **85637** saved 15/15 shots; `Run ID` streamed through the queue's tail; liveOD
+  POLL showed `launcher=kq` and the job's `queue_job`; the monitor was restarted by the drain.
+- Run **85640** was submitted while the TOF loop was active: the queue stopped the loop after its
+  run, ran the job (saved 15/15), and started the loop again.
+- `kq status`, `hold`, `release`, `show`, `submit --at` and `cancel` were exercised.
+- The `ar` shortcut was switched to `kq.exe run` at 20:54:47; the old shortcut is `ar_direct.lnk`.
+
+Not part of that test: a job surviving a monitor-server restart (re-adoption), `kq cancel` of a
+*running* job, the `server` restart request, submissions from another PC.
+
+---
+
+## Code map
+
+| Piece | File |
+|---|---|
+| The queue (jobs, scheduling, launch, records) | `wax/waxx-src/waxx/util/device_state/run_queue.py` |
+| `kq` command line (reference and exit codes in its docstring) | `wax/waxx-src/waxx/util/device_state/kq.py` |
+| Client (discovery, requests, follow) | `wax/waxx-src/waxx/util/device_state/run_queue_client.py` |
+| Person hold | `wax/waxx-src/waxx/util/device_state/person_hold.py` |
+| Shared gate classifier | `wax/waxx-src/waxx/util/device_state/run_gate.py` |
+| Detached launch, re-adoption | `wax/waxx-src/waxx/util/device_state/detached.py` |
+| Server wiring, `run_queue` and `server` requests | `wax/waxx-src/waxx/util/guis/monitor_server_gui.py` |
+| Dashboard panel (Queue / State / Monitor) | `wax/waxx-src/waxx/util/guis/monitor_panel.py`, `run_queue_panel.py`, `monitor_state_panel.py` |
+| Exit code 3 = restart requested | `wax/waxx-src/waxx/util/dashboard/exit_codes.py`, `server_supervisor.py` |
+| Shortcuts and the flip | `k-exp/kexp/_bat/shortcuts/README.md` |

@@ -139,6 +139,10 @@ Wrapper classes exist for:
 - Tweezer power calibrations
 - Magnet current-to-field conversions
 
+Calibrated *parameter values* (`ExptParams`) can be written back automatically by a calibration
+experiment since 2026-10-09; the conversion constants in `kexp/calibrations/*.py` cannot. See
+[Calibration write-back (waxx.calibration)](Calibration-write-back-(waxx.calibration)).
+
 ### **`Devices` Class**
 Set up frame objects (`dds`, `dac`, `ttl`, etc), and map channels to composite control objects.
 

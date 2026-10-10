@@ -247,6 +247,11 @@ t_raman_pi = 12.7e-6   # 12.7 μs π-pulse (calibrated 2024-01-15)
 i_feshbach = 193.2     # 193.2 A → 560 G (near resonance)
 ```
 
+For a calibrated value in `ExptParams` the lab convention is stricter: comment out the old line
+(do not delete it) and tag the new one with its run id and date, e.g.
+`self.t_raman_pi_pulse = 8.8237e-06 #76038, 2026-08-20`. The automatic write-back follows the same
+convention; see [Calibration write-back (waxx.calibration)](Calibration-write-back-(waxx.calibration)).
+
 ### Use ARTIQ Unit Helpers Sparingly
 
 ARTIQ provides unit helpers like `us`, `ms`, `MHz`, but we generally avoid them in parameter definitions to maintain consistency: 

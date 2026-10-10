@@ -17,7 +17,7 @@ The Monitor system enables real-time control of hardware devices (DDS, TTL, DAC)
 │                  │◄─────────────────────│   sole JSON      │           │  (network share) │
 └──────────────────┘  UDP push            │   writer)        │           └──────────────────┘
                       (state_update)      └──────────────────┘                    │
-                                             ▲        │ launches `ar monitor.py`  │ read only when
+                                             ▲        │ artiq_run monitor.py      │ read only when
                               TCP: monitor   │        ▼                           │ get_version moved
                               ready / run    │  ┌──────────────────┐              │
                               complete /     └──│  Monitor         │◄─────────────┘
@@ -384,8 +384,9 @@ instead of vouching for it.  The banner itself only says the state is
 untrusted; hover it for why.  The button takes its name from the title that
 opens the experiment's docstring ("MOT Observe: ..."), so waxx never names it.  Restarting the monitor would not do that, because
 the monitor writes nothing to the hardware when it starts.  The server runs
-`kexp/experiments/tools/mot_observe.py` itself, via `%kpy% & ar`, the way it
-launches the monitor (`RESET_STATE_EXPT_PATH` in `kexp/config/ip.py`;
+`kexp/experiments/tools/mot_observe.py` itself, via `%kpy% & artiq_run
+--device-db "%db%"` (since 2026-10-09 the server's launches never go through
+`ar`, which is now the run queue's client), the way it launches the monitor (`RESET_STATE_EXPT_PATH` in `kexp/config/ip.py`;
 `waxx.util.device_state.state_reset`).  That run takes the core, so anything
 still on it is cut off.  It re-initializes and switches off every DDS, then
 sets the MOT, with the **inner coil on at `i_mot`**.  Its `end()` sends its
@@ -464,7 +465,7 @@ for the same hardware-scoped id is already on the subnet.
 │  │ MonitorStatus│    │ MonitorMgr   │    │ MonitorUDP-  │       │
 │  │ READY /      │    │ (QThread)    │    │ Server (TCP  │       │
 │  │ LOADING /    │    │ spawns       │    │ responder,   │       │
-│  │ NOT_READY    │    │ `ar monitor` │    │ JSON writer, │       │
+│  │ NOT_READY    │    │ artiq_run    │    │ JSON writer, │       │
 │  │ + sub_state  │    │ classifies   │    │ UDP push)    │       │
 │  └──────────────┘    │ its exit     │    └──────────────┘       │
 │                      └──────────────┘                            │
@@ -509,6 +510,9 @@ Structured JSON requests (the message starts with `{`):
 | `{"type": "reset_state", "operator": ..., "client": ...}` | GUI "Run MOT Observe" | `{"status": "ok", "reset": {...}}` — the reset experiment is launched; refused while a run fence is up or a reset runs |
 | `{"type": "get_journal", "n": N}` / `"since": "run_end"` | GUI changes window / pre-run stamp | journal records |
 | `run_scene` / `cancel_scene` / `arm_watchdog` / `extend_watchdog` / `disarm_watchdog` | GUI | scenes and watchdogs, run by the server |
+| `{"type": "run_loop", "action": "start" \| "stop" \| ..., "loop": ..., "owner": ...}` | Sequences tab / scripts | the server's run loops (TOF loop); a start without `"owner": "agent"` is a person's loop (see below) |
+| `{"type": "run_queue", "action": ...}` | `kq`, the Queue tab | the run queue: `submit`, `insert`, `move`, `edit`, `cancel`, `list`, `describe`, `tail`, `pause`, `resume`, `hold`, `release` (see [Run queue (kq)](Run-queue-(kq)-and-the-monitor-server)) |
+| `{"type": "server", "action": "restart" \| "shutdown", "by": ..., "owner": ...}` | anyone | restart (exit code 3, restarted by the dashboard's supervisor) or stop this server cleanly (since 2026-10-09; see below) |
 
 UDP pushes: `state_update` (one channel), `op_result`, `state_reset` (an
 end-of-run state replaced the file: resync), `trust`, `run_pending`, `scene`
@@ -558,7 +562,7 @@ plus a **sub_state** saying why (`MonitorStatus` in `monitor_server_gui.py`):
 | `state` | `state_name` | `sub_state` | Meaning |
 |---|---|---|---|
 | 0 | `READY` | `running` | `monitor ready` received; the loop is applying changes |
-| 1 | `LOADING` | `starting` | the `ar monitor.py` process is up, compiling / initialising, no `monitor ready` yet |
+| 1 | `LOADING` | `starting` | the `artiq_run monitor.py` process is up, compiling / initialising, no `monitor ready` yet |
 | 2 | `NOT_READY` | `never_started` | server just came up; nothing has been started yet |
 | 2 | `NOT_READY` | `stopped_on_request` | a `stop` command (or the dashboard) stopped it; stays stopped until `reset` / `run complete` |
 | 2 | `NOT_READY` | `interrupted_by_run` | the core-device connection was closed — another experiment was submitted (expected) |
@@ -566,7 +570,8 @@ plus a **sub_state** saying why (`MonitorStatus` in `monitor_server_gui.py`):
 | 2 | `NOT_READY` | `failed` | non-zero exit: compile error, import error, core device unreachable, ... (the server log has the diagnosis) |
 | 2 | `NOT_READY` | `preflight_failed` | the monitor experiment path is unset / missing, so nothing was launched |
 
-`status_json` returns exactly these keys:
+`status_json` returns these keys (and, on the current server, more: among them `run_loops`,
+`run_pending`, `run_queue` and `person_hold`):
 
 ```json
 {
@@ -599,6 +604,40 @@ starts it again.  **Stop** (`MonitorClient.send_stop()`) kills it and leaves it
 stopped (`stopped_on_request`) until the next `reset` or `run complete` —
 useful when you need the core device free for something that is not an
 experiment.
+
+### The run queue, the person hold and the run loops (since 2026-10-09)
+
+The monitor server also runs the **run queue**: `ar <file>.py` (= `kq run`) submits a file, and
+the server launches the jobs one at a time, detached, with `artiq_run`, when liveOD and the run
+fence say the machine is free. The full description is on
+[Run queue (kq) and the monitor server](Run-queue-(kq)-and-the-monitor-server); the points that
+touch the monitor:
+
+- **Panel.** The dashboard's `monitor` panel has three tabs, served over the network: **Queue**
+  (jobs, hold, pause, alarm), **State** (monitor state, trust, run fence, run loops, connections,
+  SLM lease, journal) and **Monitor** (the READY / LOADING / NOT READY button). The Device Control
+  GUI's Sequences tab shows the person hold and one line about the queue.
+- **Monitor restarts.** A queue-launched run does not restart the monitor at its end; the server
+  starts the monitor when the queue runs out (or starts again the loop the queue stopped). A
+  monitor restart asked for while a job is in the slot or about to launch is deferred until then.
+- **Person hold.** "A person has the machine": agents' queued jobs wait, the run loops end after
+  their run in progress and do not start, and the agents' occupancy check says busy. Set by
+  **Hold - a person has the machine** (Sequences tab), `kq hold`, or a person's Reset in liveOD;
+  never expires; only a request releases it, and an agent may not release a person's hold. Kept in
+  `person_hold.json` beside the queue's files (`~/.waxx/run_queue` on kong); an unreadable file
+  starts the server held.
+- **Loop owners.** A run loop records who started it: `person`, `agent` or `queue`. A `run_loop`
+  start without `"owner": "agent"` counts as a person's. A person's queued job stops any loop after
+  its run in progress; an agent's job stops only a loop the queue or an agent started and waits
+  behind a person's loop. The queue starts the loop it stopped again when it has no more jobs (no
+  hold, nothing paused). A loop's Start is refused while a job is in the slot or eligible now.
+- **Restart request.** The dashboard's Restart / Stop on `monitor` is a process-tree kill. The clean
+  way is `{"type": "server", "action": "restart", "by": ..., "owner": "person"}`: refused in the
+  server's first 12 s, while a queue job is in its slot, while a loop has a run in progress, or while
+  the monitor is starting; otherwise the loops end, connections are released, the reply goes out
+  and the process exits with code 3, which the dashboard's supervisor restarts (if the process ran
+  at least 10 s; more than 3 such restarts in 5 min marks it FAILED). Meanwhile requests that would
+  start work are refused with `server is restarting`.
 
 ---
 
@@ -1017,6 +1056,6 @@ harmless.
 | **Pre-compiled Kernels** | Enable fast hardware updates without string parsing at runtime |
 | **`_id` Files** | Define device keys that must match JSON keys; the monitor reconciles the file on start |
 | **`end()` method** | Sends the run's end state to the server (`replace_state`: trusted again), sends `run complete` |
-| **Monitor Server** | Sole JSON writer; manages Monitor lifecycle (READY / LOADING / NOT_READY + sub_state); trust, run fence, ops journal, scenes and watchdogs; TCP commands + UDP pushes |
+| **Monitor Server** | Sole JSON writer; manages Monitor lifecycle (READY / LOADING / NOT_READY + sub_state); trust, run fence, ops journal, scenes and watchdogs; run loops, the run queue and the person hold; TCP commands + UDP pushes |
 | **Device Control GUI** | User interface; applies on Enter (or instant apply), TTL toggle/pulse mode, talks only to the server; the strip above every tab shows hazards, trust, runs, interlock |
 | **Composite tab** | Multi-channel devices (imaging, Raman, Rydberg AOs, lightsheet, tweezer/AWG, coils, shims, MOT, D1 GM) as named ops the monitor runs, plus scenes; definitions in `kexp/config/composite_devices.py` |

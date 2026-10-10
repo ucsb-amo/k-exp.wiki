@@ -6,6 +6,7 @@
 *   [Intro to networking concepts](Networking-intro)
 *   [Syncing / restoring the code environment](Restoring-the-code-environment-from-a-backup)
 *   [Starting up the experiment](Starting-up-the-experiment)
+*   [Run queue (kq) and the monitor server](Run-queue-(kq)-and-the-monitor-server)
 *   [Standard terminology](Standard-terminology)
 
 # Understand the Codebase
@@ -22,6 +23,7 @@
 *   [Numerology — which parameters do what](Numerology-‐-which-parameters-do-what)
 *   [Placeholder objects and shared references](Placeholder-objects-and-shared-references)
 *   [Commonly used kexp objects](_Commonly-used-kexp-objects)
+*   [Calibration write-back](Calibration-write-back-(waxx.calibration))
 
 # Devices & Control
 *   [Device frames (concept)](Device-Frames)
