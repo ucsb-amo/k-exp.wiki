@@ -50,7 +50,7 @@ Servers auto-started on kong:
 | **Bristol Wavemeter** | Bristol wavemeter |
 | **Basler Cameras** | Basler cameras |
 | **Keysight Supplies** | Keysight power supplies |
-| **Monitor** | Device-state monitor (real-time device control between shots; headless, state shown in the Device Control panel) |
+| **Monitor** | Device-state monitor (real-time device control between shots) and, since 2026-10-09, the **run queue**; headless, its panel shows Queue / State / Monitor tabs (see [Run queue (kq)](Run-queue-(kq)-and-the-monitor-server)) |
 
 The servers announce themselves on the lab network (a UDP beacon every ~0.5 s —
 see [Network and Firewall Setup](https://github.com/ucsb-amo/k-exp/wiki/Network-and-Firewall-Setup)),
@@ -110,6 +110,21 @@ With the Server Dashboard and LiveOD Server up on kong, experiments can be
 submitted from **any** computer on the lab network — they discover the LiveOD
 Server and the device servers automatically over the network. See
 [Quick-Start — anatomy of an experiment](https://github.com/ucsb-amo/k-exp/wiki/Quick-Start---anatomy-of-an-experiment).
+
+**`ar` submits to the run queue** (since 2026-10-09 20:54). `ar my_expt.py` is
+`kq run my_expt.py`: it queues the file on the monitor server, waits for its
+turn, prints the run's output and exits with the run's exit code. The run
+itself is started by the monitor server, on kong, from kong's copy of the file
+(which must match yours and lie under `%code%` or `C:\lab\skynet_log`). The old
+direct path is **`ar_direct my_expt.py`** (= `artiq_run --device-db %db%
+my_expt.py`), which nothing gates. See
+[Run queue (kq) and the monitor server](Run-queue-(kq)-and-the-monitor-server).
+
+```cmd
+ar my_expt.py          :: queued (kq run)
+kq list                :: what is queued and running
+ar_direct my_expt.py   :: direct, outside the queue
+```
 
 ## Handy extras
 

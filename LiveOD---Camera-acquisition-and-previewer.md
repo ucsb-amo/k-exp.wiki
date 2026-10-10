@@ -250,6 +250,31 @@ The ARTIQ experiment checks periodically that the data file still exists.  When 
 - A camera connection failed partway through a run
 - You want to abort a running experiment cleanly
 
+### Who pressed Reset, and when the file is kept (since 2026-10-09)
+
+- **Every Abort is counted by source.** `RESET` takes an optional `source` (`person` - the default
+  and the window's own button -, `queue` - the run queue's cancel -, `agent` - an agent's
+  `reset_liveod.py --own-run` -, or `liveod` - liveOD's own abort of a run whose data file is
+  unusable) and an optional `run_id` / `run_token`. A RESET naming a run that is not the run in
+  progress is **refused**, so a late Abort never hits the next run; an unknown source is refused.
+  POLL reports the counts (below).
+- **A person's Reset sets the person hold** at the monitor server: agents' queued runs and the run
+  loops wait until a person releases it (see
+  [Run queue (kq)](Run-queue-(kq)-and-the-monitor-server#person-hold-rules)).
+- **A Reset on a run whose process is gone keeps the file.** When the run's client process is known
+  to be dead (its pid was recorded at INIT_RUN, its host is this machine, and the process has
+  ended, or the pid now belongs to another process), Reset closes the run with what it has, not
+  saved as complete and **not deleted** (outcome "exited", "Reset on a run whose process is gone:
+  file kept"). Likewise, the next INIT_RUN keeps (does not discard) a run with a pending Abort whose
+  process is gone and which has data ("dead client with data, kept at the next run's start").
+- **A Reset during the save is ignored.** Once END_RUN has come and the asynchronous save is
+  running, the run is complete: Reset is ignored with one WARNING and a notice in the window, and
+  nothing is interrupted.
+- **Save guards.** While a save runs, `RUN_EXITED` and `ABORT_RUN` are refused (nothing changes;
+  the save ends the run). A `RUN_EXITED` sent on a process's behalf (a launcher, with a run id and
+  no token) during a pending Abort is refused when the run has data - taken as the Abort's answer it
+  would discard the file; the experiment's own notice is still accepted.
+
 ---
 
 ## Camera connections
@@ -463,6 +488,18 @@ c.get_log(seq=12)             # an unsaved run (run id 0), by the server's own c
 c.poll()                      # run state, shot and frame counts, how the last run ended
 c._send_recv({"tag": "GET_AUX_DATA"})   # the latest array pushed under each key (frames, traces)
 ```
+
+`POLL` fields added on 2026-10-09 (older clients ignore them; the run queue, the run loops and the
+agents' occupancy check read them):
+
+| Field | Meaning |
+|---|---|
+| `client_pid`, `client_host`, `client_started` | the current (or last) run's experiment process: pid, host name, creation time (epoch s), as the experiment sent them at INIT_RUN |
+| `launcher` | the run's `WAXX_LAUNCHER`: `kq` (run queue), `run_loop`, `run_lock`, or "" |
+| `queue_job` | the run queue's `<id>:<token>` for a queue-launched run, else "" |
+| `save_in_progress` | an asynchronous END_RUN save is running (the run is still in progress until it ends) |
+| `reset_count`, `reset_counts`, `last_reset` | every Abort set, total and by source (`person`, `queue`, `agent`, `liveod`); `last_reset` = `{at, count, run_id, source}` |
+| `aux_items_received` | arrays pushed during this run (with `n_shots` and `images_received`: whether the run has any data) |
 
 The broadcast (`live_od_broadcast`, ZMQ PUB) carries `OD_IMAGE`, `SHOT_SCALARS`,
 `SHOT_PROGRESS`, `RUN_STATE`, `RUN_DONE`, `CAMERA_STATE`, `MARKERS`, `LOG_MSG`,
