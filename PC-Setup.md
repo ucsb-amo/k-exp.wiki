@@ -89,13 +89,13 @@ Clone these into the `code` folder. In GitHub Desktop you can paste each link in
 
 ## 4. Environment variables
 
-The launch scripts (`kexp/_bat/*`) and `waxa`'s data layer read these machine-wide environment variables:
+The launch scripts (`kexp/_bat/*`) and `waxa`'s data layer read these machine-wide environment variables. The ones under the `code` folder are stored as `%code%\...`, not as full paths, so **if the `code` folder moves (or a new user takes over the PC), change `%code%` alone** and the rest follow it.
 
 | Variable | Set to |
 |---|---|
 | `%code%` | Your `code` folder. |
 | `%kpy%` | The script that activates the workspace venv, `%code%\.venv\Scripts\activate` (the `.bat` scripts `call %kpy%`). |
-| `%db%` | The ARTIQ device database, `%code%\k-exp\kexp\util\db\device_db.py` (`%dbtest%`: `device_db_test.py`). |
+| `%db%` | The ARTIQ device database, `%code%\k-exp\kexp\util\db\device_db.py` (`%dbtest%`: `%code%\k-exp\kexp\util\db\device_db_test.py`). |
 | `%bat%` | The launch scripts, `%code%\k-exp\kexp\_bat`. |
 | `%data%` | The data directory, `B:\_K\PotassiumData\` (the Bananastand). See [Changing the data directory](https://github.com/ucsb-amo/k-exp/wiki/Changing-data-directory). |
 | `%WAXA_DATA_UNC%` | The Bananastand share that `B:` maps to, `\\bananastand.physics.ucsb.edu\anewstart`. If `B:` drops, `waxa` re-maps it to this share with a time limit instead of hanging; without it the drive check stops with `reason=unc_unknown`. |
@@ -155,29 +155,40 @@ Add-ToMachineEnvList -Name "Path" -Values @(
     "C:\Program Files\LLVM\bin"
 )
 
+# Stores each value as written. A value naming %code% is stored as an expandable string
+# (REG_EXPAND_SZ), so it follows %code% if the code folder ever moves.
 function Set-MachineEnvVar {
     param(
         [Parameter(Mandatory)]
         [hashtable]$Variables
     )
 
-    foreach ($entry in $Variables.GetEnumerator()) {
-        [System.Environment]::SetEnvironmentVariable(
-            $entry.Key,
-            $entry.Value,
-            [System.EnvironmentVariableTarget]::Machine
-        )
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(
+        'SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true)
+    try {
+        foreach ($entry in $Variables.GetEnumerator()) {
+            $kind = if ($entry.Value.Contains('%')) { 'ExpandString' } else { 'String' }
+            $key.SetValue($entry.Key, $entry.Value, [Microsoft.Win32.RegistryValueKind]$kind)
+        }
+    } finally {
+        $key.Close()
     }
 }
 
+if (-not $env:code) { throw 'Set %code% first (above), then open this PowerShell again.' }
+
+# single quotes: %code% is stored as is, not replaced by today's folder
 Set-MachineEnvVar @{
-    kpy    = "$env:code\.venv\Scripts\activate"
-    db     = "$env:code\k-exp\kexp\util\db\device_db.py"
-    dbtest = "$env:code\k-exp\kexp\util\db\device_db_test.py"
-    bat    = "$env:code\k-exp\kexp\_bat"
-    data   = "B:\_K\PotassiumData\"
-    WAXA_DATA_UNC = "\\bananastand.physics.ucsb.edu\anewstart"
+    kpy    = '%code%\.venv\Scripts\activate'
+    db     = '%code%\k-exp\kexp\util\db\device_db.py'
+    dbtest = '%code%\k-exp\kexp\util\db\device_db_test.py'
+    bat    = '%code%\k-exp\kexp\_bat'
+    data   = 'B:\_K\PotassiumData\'
+    WAXA_DATA_UNC = '\\bananastand.physics.ucsb.edu\anewstart'
 }
+
+# writes %code% again unchanged; this call also tells open programs the environment changed
+[System.Environment]::SetEnvironmentVariable('code', $env:code, 'Machine')
 
 # Launch shortcuts: kexp\_bat\shortcuts on PATH and .LNK in PATHEXT (so `ar` works in any
 # terminal), and the folder in Windows Search (so the Start menu finds "Server Dashboard" etc.)
