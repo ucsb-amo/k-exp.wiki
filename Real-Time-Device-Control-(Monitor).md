@@ -510,7 +510,7 @@ Structured JSON requests (the message starts with `{`):
 | `{"type": "reset_state", "operator": ..., "client": ...}` | GUI "Run MOT Observe" | `{"status": "ok", "reset": {...}}` — the reset experiment is launched; refused while a run fence is up or a reset runs |
 | `{"type": "get_journal", "n": N}` / `"since": "run_end"` | GUI changes window / pre-run stamp | journal records |
 | `run_scene` / `cancel_scene` / `arm_watchdog` / `extend_watchdog` / `disarm_watchdog` | GUI | scenes and watchdogs, run by the server |
-| `{"type": "run_loop", "action": "start" \| "stop" \| ..., "loop": ..., "owner": ...}` | Sequences tab / scripts | the server's run loops (TOF loop); a start without `"owner": "agent"` is a person's loop (see below) |
+| `{"type": "run_loop", "action": "start" \| "stop" \| ..., "loop": ..., "owner": ..., "category": ...}` | Sequences tab / scripts | the server's run loops (TOF loop); a start without `"owner": "agent"` is a person's loop, a start without `"category"` yields (see below); an agent's stop of a person's holding loop is refused |
 | `{"type": "run_queue", "action": ...}` | `kq`, the Queue tab | the run queue: `submit`, `insert`, `move`, `edit`, `cancel`, `list`, `describe`, `tail`, `pause`, `resume`, `hold`, `release` (see [Run queue (kq)](Run-queue-(kq)-and-the-monitor-server)) |
 | `{"type": "server", "action": "restart" \| "shutdown", "by": ..., "owner": ...}` | anyone | restart (exit code 3, restarted by the dashboard's supervisor) or stop this server cleanly (since 2026-10-09; see below) |
 
@@ -626,11 +626,16 @@ touch the monitor:
   never expires; only a request releases it, and an agent may not release a person's hold. Kept in
   `person_hold.json` beside the queue's files (`~/.waxx/run_queue` on kong); an unreadable file
   starts the server held.
-- **Loop owners.** A run loop records who started it: `person`, `agent` or `queue`. A `run_loop`
-  start without `"owner": "agent"` counts as a person's. A person's queued job stops any loop after
-  its run in progress; an agent's job stops only a loop the queue or an agent started and waits
-  behind a person's loop. The queue starts the loop it stopped again when it has no more jobs (no
-  hold, nothing paused). A loop's Start is refused while a job is in the slot or eligible now.
+- **Loop owners and categories.** A run loop records who started it (`person`, `agent` or
+  `queue`) and, since 2026-10-20, a category: `yields` or `holds`. A person's queued job stops any
+  loop after its run in progress; an agent's job stops a **yielding** loop, whoever started it, and
+  waits behind a **holding** one; an agent's stop request is refused only for a holding loop run
+  for a person. **A start that names no category yields, a person's included** (user decision
+  2026-10-20; before, every loop started without `"owner": "agent"` held). The Sequences card's
+  *yields to agents / holds* toggle (default yields) is sent with Start. The queue starts the loop
+  it stopped again, with the same category, when it has no more jobs (no hold, nothing paused). A
+  loop's Start is refused while a job is in the slot or eligible now. Details:
+  [Run queue: yields or holds](Run-queue-(kq)-and-the-monitor-server#run-loops-yields-or-holds).
 - **Restart request.** The dashboard's Restart / Stop on `monitor` is a process-tree kill. The clean
   way is `{"type": "server", "action": "restart", "by": ..., "owner": "person"}`: refused in the
   server's first 12 s, while a queue job is in its slot, while a loop has a run in progress, or while

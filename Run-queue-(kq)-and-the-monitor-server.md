@@ -166,7 +166,8 @@ kq release                      # lift it
 The **person hold** means "a person has the machine". While it is on:
 
 - agent jobs in the queue wait (a person's own queued jobs still go);
-- the monitor server's run loops (the TOF loop) end after their run in progress and do not start;
+- the monitor server's run loops (the TOF loop), yielding or holding, end after their run in
+  progress and do not start;
 - the agents' occupancy check reports the machine busy (`held`).
 
 It never expires and never lifts by itself (the server logs a reminder every 30 min). Only a
@@ -261,7 +262,7 @@ The next job launches only when the previous job's process has exited and the ma
 
 1. the server is not restarting and its `queue.json` can be saved;
 2. nothing of the server's own holds the machine (a state reset, the monitor starting);
-3. no run loop is active (see [Loops](#run-loops-and-the-owner-rule));
+3. no run loop is active (see [Loops](#run-loops-yields-or-holds));
 4. liveOD and the run fence, read by the shared classifier `run_gate.classify`, say free.
 
 The classifier's states:
@@ -357,22 +358,51 @@ behalf; liveOD refuses that for a run with data while an Abort is pending).
 - An older liveOD without the counts is watched by the level of `reset_requested`; that fallback
   exempts runs the queue launched for an agent. It misses a Reset cleared between two polls.
 
-### Run loops and the owner rule
+### Run loops: yields or holds
 
 The monitor server's run loops (the BEC TOF loop, the file-picker "Experiment loop") record who
-started them: `person`, `agent` or `queue`. A `run_loop` start request **without `"owner":
-"agent"` is a person's loop** (the Device Control GUI sends `person`; the skill's `loop_ctl.py`
-sends `agent`).
+started them -- `person`, `agent` or `queue` -- and, since 2026-10-20, a **category**:
 
+| Category | An agent's queued job | An agent's `run_loop` stop request |
+|---|---|---|
+| `yields` (default) | stops the loop after its run in progress; the queue starts it again when it has run out | accepted |
+| `holds` | waits behind the loop for as long as it runs (no alarm: legitimate use) | refused, unless an agent started the loop |
+
+A **person's** queued job stops either kind, as before; a person's stop request (or one with no
+`owner`) is always accepted.
+
+**Default: a `run_loop` start that names no category yields -- whoever sends it, a person's start
+included.** This is the user's decision (2026-10-20): the TOF loop is the lab's idle filler, and
+agents are to be able to stop a TOF loop a person started unless that person chose `holds`. It is
+the one change for old callers: before 2026-10-20 a start without `"owner": "agent"` was a person's
+loop and always held. Agent- and queue-started loops behave as before.
+
+- Start request: `{"type": "run_loop", "action": "start", "loop": "auto_tof", "owner": "person" |
+  "agent", "category": "yields" | "holds"}` (`owner` absent: `person`; `category` absent:
+  `yields`; anything else is refused). The Device Control GUI's Sequences card (and the same card
+  in the Monitor panel) has a **yields to agents / holds** toggle left of ⚙, set to *yields* at
+  every launch of the GUI; it is sent with the next Start, and the confirm names it. While the loop
+  runs the toggle shows the loop's own category and is locked: to change it, stop and start again.
+- Stop request: `{"type": "run_loop", "action": "stop", "loop": ..., "owner": "person" | "agent"}`.
+  An agent's stop of a holding loop run for a person is refused with "... holds ...: an agent may
+  not stop it" and journalled `run_loop_stop_refused`. Agents send `"owner": "agent"` (the skill's
+  `loop_ctl.py` does); the server cannot tell an agent that sends no owner from a person.
 - When a job is eligible and a loop is active, the queue asks the loop to stop gracefully (its run
-  in progress finishes and saves; no monitor start), remembers it, and runs its jobs.
-  **A person's job stops any loop. An agent's job stops only a loop that the queue or an agent
-  started; it waits behind a person's loop**, for as long as that loop runs.
+  in progress finishes and saves; no monitor start), remembers it with its category and owner, and
+  runs its jobs.
 - When no job is eligible or running any more, with no hold and nothing paused, the queue starts
-  the loop it stopped again (owner `queue`). A loop that latched off, or that someone else stopped
-  in the meantime, is not started again.
+  the loop it stopped again: owner `queue`, the **same category**, and `on_behalf_of` = the owner it
+  had (a person's holding loop that a person's job stopped comes back holding, for that person). A
+  loop that latched off, or that someone else stopped in the meantime, is not started again.
 - A loop's Start is refused while a job is in the slot or eligible now (jobs due later, held or
   paused leave it alone).
+- Shown: `status_json.run_loops.<key>` and the `run_loop` broadcast carry `category`,
+  `category_source` (`request` / `default`), `on_behalf_of` and `categories` (the server knows
+  categories); the Monitor panel's loop chip reads e.g. `BEC TOF loop: running · yields`, with the
+  owner in its tooltip; the queue's loop note names the category. Ops journal: `run_loop_start`
+  (`category`, `category_source`), `run_loop_stop` (`owner`, `category`), `run_loop_stop_refused`,
+  `run_queue_loop_stop` (`category`, `job_owner`, `loop_owner`), `run_queue_loop_resume`
+  (`category`, `on_behalf_of`).
 
 ### Monitor restart on drain
 
@@ -459,11 +489,12 @@ hardware test; that test restarted the whole Server Dashboard instead.)
 
 ## Troubleshooting
 
-**My (an agent's) job just waits, and the reason says a loop "was started by a person".** By
-design: an agent's job never stops a person's loop. Either a person stops the loop (Sequences tab
-or State tab), or the loop was started without `"owner": "agent"` by a script and should have been
-started with it. Found on 2026-10-09: loops started by `loop_ctl.py` / TOF drivers carried no owner
-and counted as a person's. `loop_ctl.py` now sends `owner=agent`; other loop starters may not yet.
+**My (an agent's) job just waits, and the reason says a loop "holds".** By design: an agent's job
+never stops a holding loop. A person stops it (Sequences tab or the Monitor panel), or starts it
+again as *yields*. Since 2026-10-20 a loop started with no category yields, so this happens only
+when someone chose `holds`. (Before 2026-10-20 the reason read "was started by a person": every
+loop started without `"owner": "agent"` held; on 2026-10-09 loops started by `loop_ctl.py` / TOF
+drivers carried no owner and held for that reason.)
 
 **`server is restarting` (exit 6).** The monitor server accepted a restart request and is about to
 exit. Wait until the dashboard shows it running again (it is restarted 0.5 s after it exits, unless
