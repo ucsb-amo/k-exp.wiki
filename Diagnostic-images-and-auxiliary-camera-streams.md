@@ -5,43 +5,55 @@ the auxiliary Baslers, shot by shot, and saves them with the run. The same
 machinery (`camera_stream`) lets any experiment take per-shot frames from any
 camera that is not the run's acquisition camera. Built 2026-09-30 to 2026-10-04;
 the config became a frame of named images on 2026-10-19 (no hooks, no `t_diag_*`
-params).
+params), and each image got its own exposure, gain and ROI on 2026-10-20 (no
+camera lines).
 
 ## The config: `diagnostic_frame` in `camera_id.py`
 
 `kexp/config/camera_id.py`'s `diagnostic_frame` (on
 `waxx.control.cameras.diagnostic_frame`) is the whole config, written like the
-device frames: named **cameras** and the named **images** they take every shot.
+device frames: the named **images** the cameras take every shot, each naming its
+camera entry directly.
 
 ```python
-self.mot = self.camera(cameras.mot_basler, label='MOT basler',
-                       exposure_time=300.e-6, gain=3., roi=[1668, 1049, 2373, 1767])
-self.img_mot = self.image(self.mot, t_offset=-150.e-3, t_stage='t_mot_load',
+self.img_mot = self.image(cameras.mot_basler, t_offset=-150.e-3, t_stage='t_mot_load',
+                          exposure_time=300.e-6, gain=3., roi=[1668, 1049, 2373, 1767],
                           label='MOT fluorescence', show='image')
-self.img_gm = self.image(self.mot, t_offset=-25.e-3, exposure_time=3.e-3, gain=30.,
+self.img_gm = self.image(cameras.mot_basler, t_offset=-25.e-3,
+                         exposure_time=3.e-3, gain=30., roi=[1668, 1049, 2373, 1767],
                          label='GM fluorescence', show='image')
 ```
 
-* **camera**: a `cameras.*` entry (which names its trigger line, `trigger_ttl`) and
-  the exposure (s), gain (dB) and viewer ROI `[x1, y1, x2, y2]` it runs at; a value
-  left out is read from the beacon server's saved defaults.
-* **image**: one frame per shot, saved under its attribute name (`img_mot`).
+* **image**: one frame per shot of a `cameras.*` entry (which names its trigger line,
+  `trigger_ttl`), saved under its attribute name (`img_mot`).
   * `t_offset` (s): where it is taken, from the point in the sequence that calls it
     (negative: before it).
   * `t_stage` (optional; s, or an ExptParams name): the length of the stage the image
     sits in. An image whose `|t_offset|` is longer is not taken (said at prepare): a
     frame before its stage starts would be mislabelled, and could be in the past. A
     scanned param counts by its shortest value. `img_mot` uses `'t_mot_load'`.
-  * `exposure_time` / `gain`: this frame's own settings, set between frames.
+  * `exposure_time` (s), `gain` (dB), `roi` (`[x1, y1, x2, y2]`, sensor pixels,
+    end-exclusive): what this frame is taken at. One left out comes from the camera
+    entry: its **absorption** exposure / gain (`exposure_time_abs`, `gain_abs`; the
+    frame's `default_imaging_type` in `setup()` picks another set), and the **full
+    frame** for the ROI. The run file says which values came from the entry.
   * `label`, `show` (`'image'`, `'counts'` or `None`): for the Diagnostic viewer.
+* **The cameras** are the entries the images name, each known by its key
+  (`mot_basler`); one triggered stream per camera serves all its images. The stream
+  starts at its first image's exposure / gain and sets each other image's between
+  frames; the camera always reads out the full sensor and each frame is cropped to
+  its own image's ROI on the host, so the ROI costs nothing between frames.
 * A camera's **frame index** is the order its images are assigned: assign them in
   the order the sequence takes them.
-* `no_roi_downsample`: the block-average factor for a camera with no ROI at all.
+* `no_roi_downsample` (4): the block-average factor for an image with no ROI (the
+  full frame is stored at 1/4 resolution; give it an ROI for full resolution).
 
-To change a camera's settings: open it in the **Camera Viewer**, set the ROI,
+To change an image's settings: open its camera in the **Camera Viewer**, set the ROI,
 exposure and gain, then right-click **Save** → **Copy assignment line** and paste the
-camera's lines (its `self.camera(...)` and its `self.image(...)` lines) over the entry.
-Tag value changes with a run id, like a calibration.
+lines over the entry's. With one frame key shown alone (Options → Frames) that is the
+one image's line; otherwise it is every image of that camera, all given the viewer's
+values (check any that ran at their own). Tag value changes with a run id, like a
+calibration.
 
 ## Taking them: `self.diag.img_<name>.trigger()`
 
@@ -76,8 +88,8 @@ An experiment with its own inline sequence calls the triggers itself (see
 `default_experiments/hf_tweezer_LOAD.py`).
 
 **A new image** = one `self.image(...)` line + its `trigger()` call where it is
-taken. **A new camera** = its `self.camera(...)` line and its images. Nothing else:
-no ExptParams, no other file.
+taken, also for a camera with no image yet (it needs a `cameras.*` entry with its
+`trigger_ttl`). Nothing else: no ExptParams, no other file.
 
 Off only when liveOD is suppressed (`suppress_live_od=True`); `tools/monitor.py`
 passes `diagnostic_images=False`. A run that does not save still takes and pushes
@@ -101,8 +113,8 @@ xy, z and x cameras are global-shutter ace classics.
 |---|---|
 | `data/img_<name>` | the frames, `(*xvardims, H, W)` uint8, gzip one chunk per frame |
 | `data/img_<name>_meta` | one record per shot: seq, t, t_target, hw_ts, hw_idx, exposure, gain (`waxa.data.camera_frames.META_FIELDS`); a NaN seq means no frame |
-| root attribute `camera_stream_<name>` | the stream's provenance: settings applied, counts (ok, failed, late, pushed, ...), the first events of each kind |
-| root attribute `diagnostic_images` | every image as the run took it: camera, `t_offset`, `t_stage` (and in s), frame index, own settings, `taken` |
+| root attribute `camera_stream_<name>` | the stream's provenance: settings applied, this frame's `roi` / `downsample` / `frame_shape`, counts (ok, failed, late, pushed, ...), the first events of each kind |
+| root attribute `diagnostic_images` | every image as the run took it: camera (the entry key; before 2026-10-20 the frame's camera attribute, with the entry key in `camera_id`), `t_offset`, `t_stage` (and in s), frame index, `exposure_time` / `gain` / `roi`, `from_camera_entry` (which of them were not given), `taken`; and `default_imaging_type` |
 
 ```python
 from waxa.data.camera_frames import frames_present, frame_meta
