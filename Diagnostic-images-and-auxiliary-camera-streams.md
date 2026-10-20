@@ -3,48 +3,91 @@
 Every run that talks to liveOD takes reference frames of the cooling sequence with
 the auxiliary Baslers, shot by shot, and saves them with the run. The same
 machinery (`camera_stream`) lets any experiment take per-shot frames from any
-camera that is not the run's acquisition camera. Built 2026-09-30 to 2026-10-04.
+camera that is not the run's acquisition camera. Built 2026-09-30 to 2026-10-04;
+the config became a frame of named images on 2026-10-19 (no hooks, no `t_diag_*`
+params).
 
-## What a run records by default
+## The config: `diagnostic_frame` in `camera_id.py`
 
-`Base(diagnostic_images=True)` is the default. `self.diag` fires, every shot:
+`kexp/config/camera_id.py`'s `diagnostic_frame` (on
+`waxx.control.cameras.diagnostic_frame`) is the whole config, written like the
+device frames: named **cameras** and the named **images** they take every shot.
 
-| Method on `self.diag` | When (`cooling.py` calls it) | Camera | Keys |
-|---|---|---|---|
-| `mot_2d()` | in `mot()`'s 150 ms push-off 2D-MOT pre-phase (`t_2dmot_prephase`), `t_diag_2dmot_before_push` before the push comes on | 2D-MOT Basler | `img_2dmot` |
-| `mot_beams()` | `t_diag_mot_beams_after_on` after the 3D beams switch on | xy, z | `img_mot_beams_xy`, `img_mot_beams_z` |
-| `mot_fluorescence(t)` | `t_diag_mot_before_end` before the MOT load ends | MOT Basler | `img_mot` |
-| `gm_fluorescence()` | end of the D1 CMOT, `t_diag_gm_trigger_lead` before GM | MOT Basler | `img_gm` |
-| `gm_beams()` | `t_diag_gm_beams_after_start` into GM | xy, z | `img_gm_beams_xy`, `img_gm_beams_z` |
-| `tweezer_load()` / `tweezer_evap()` | after the tweezer ramp-up / after the last evap ramp | x | `img_tweezer_load_x`, `img_tweezer_evap_x` |
-| `lightsheet_load()` / `lightsheet_evap()` | hooks kept; no camera configured (the z Basler does not see the lightsheet) | — | — |
+```python
+self.mot = self.camera(cameras.mot_basler, label='MOT basler',
+                       exposure_time=300.e-6, gain=3., roi=[1668, 1049, 2373, 1767])
+self.img_mot = self.image(self.mot, t_offset=-150.e-3, t_stage='t_mot_load',
+                          label='MOT fluorescence', show='image')
+self.img_gm = self.image(self.mot, t_offset=-25.e-3, exposure_time=3.e-3, gain=30.,
+                         label='GM fluorescence', show='image')
+```
 
-An experiment with its own inline sequence calls the methods itself (see
-`default_experiments/hf_lightsheet_evap.py`, `hf_tweezer_LOAD.py`). Each method is
-net-zero on the timeline cursor and a no-op when diagnostics are off, so no `if`
-is needed around it. Warm-up shots (`Base(warmup_shots=N)`) take none.
+* **camera**: a `cameras.*` entry (which names its trigger line, `trigger_ttl`) and
+  the exposure (s), gain (dB) and viewer ROI `[x1, y1, x2, y2]` it runs at; a value
+  left out is read from the beacon server's saved defaults.
+* **image**: one frame per shot, saved under its attribute name (`img_mot`).
+  * `t_offset` (s): where it is taken, from the point in the sequence that calls it
+    (negative: before it).
+  * `t_stage` (optional; s, or an ExptParams name): the length of the stage the image
+    sits in. An image whose `|t_offset|` is longer is not taken (said at prepare): a
+    frame before its stage starts would be mislabelled, and could be in the past. A
+    scanned param counts by its shortest value. `img_mot` uses `'t_mot_load'`.
+  * `exposure_time` / `gain`: this frame's own settings, set between frames.
+  * `label`, `show` (`'image'`, `'counts'` or `None`): for the Diagnostic viewer.
+* A camera's **frame index** is the order its images are assigned: assign them in
+  the order the sequence takes them.
+* `no_roi_downsample`: the block-average factor for a camera with no ROI at all.
+
+To change a camera's settings: open it in the **Camera Viewer**, set the ROI,
+exposure and gain, then right-click **Save** → **Copy assignment line** and paste the
+camera's lines (its `self.camera(...)` and its `self.image(...)` lines) over the entry.
+Tag value changes with a run id, like a calibration.
+
+## Taking them: `self.diag.img_<name>.trigger()`
+
+`Base(diagnostic_images=True)` is the default. `self.diag` is a fresh copy of the
+frame bound to the run (`kexp.control.cameras.diagnostic_images`): one
+hardware-triggered stream per camera, set up together. The sequence takes each image
+where it belongs:
+
+```python
+self.tweezer.exponential_ramp(...)          # end of the tweezer ramp-up
+self.diag.img_tweezer_load_x.trigger()
+self.diag.img_tweezer_pickoff.trigger()
+```
+
+`trigger()` takes no arguments: it exposes the frame `t_offset` from the timeline
+cursor and leaves the cursor where it was, so no `if` or `delay` is needed around
+it. Nothing is taken with diagnostics off, in warm-up shots (`Base(warmup_shots=N)`),
+for a camera that could not be used this run, or for an image outside its stage.
+`self.diag.img_` autocompletes in the editor.
+
+| Image | Where it is triggered | Camera |
+|---|---|---|
+| `img_2dmot` | `mot()`, in the push-off 2D-MOT window (`t_2dmot_prephase`), 60 ms before the push comes on | 2D-MOT Basler |
+| `img_mot_beams_xy`, `img_mot_beams_z` | `mot()`, 5 ms after the 3D beams switch on | xy, z |
+| `img_mot` | `mot()`, 150 ms before the load ends | MOT Basler |
+| `img_gm` | end of `cmot_d1()`, 25 ms before GM | MOT Basler |
+| `img_gm_beams_xy`, `img_gm_beams_z` | `gm()`, 0.25 ms after the D1 beams switch on | xy, z |
+| `img_tweezer_load_x`, `img_tweezer_pickoff` | `prepare_hf/lf_tweezers()`, 1 ms after the tweezer ramp-up | x, tweezer pickoff |
+| `img_tweezer_evap_x` | `prepare_hf/lf_tweezers()`, 1 ms after the last evap ramp | x |
+
+An experiment with its own inline sequence calls the triggers itself (see
+`default_experiments/hf_tweezer_LOAD.py`).
+
+**A new image** = one `self.image(...)` line + its `trigger()` call where it is
+taken. **A new camera** = its `self.camera(...)` line and its images. Nothing else:
+no ExptParams, no other file.
 
 Off only when liveOD is suppressed (`suppress_live_od=True`); `tools/monitor.py`
 passes `diagnostic_images=False`. A run that does not save still takes and pushes
 the frames (liveOD keeps the latest of each and broadcasts them, see below).
 
-## Which camera, which settings: `diagnostic_cameras`
-
-`kexp/config/camera_id.py` holds a `diagnostic_frame` of `DiagnosticCamera` entries:
-
-```python
-self.mot = DiagnosticCamera(cameras.mot_basler, frames=['img_mot', 'img_gm'],
-                            exposure_time=300.e-6, gain=3., roi=[1668, 1049, 2373, 1767],
-                            frame_settings={'img_gm': dict(exposure_time=3.e-3, gain=30.)})
-```
-
-`frames` lists the keys in sequence order; `exposure_time`, `gain`, `roi` are the
-run defaults for that camera (the beacon server's saved defaults are read only for
-a value left out); `frame_settings` gives one frame its own exposure and gain, set
-between frames. To change them: open the camera in the **Camera Viewer**, set the
-ROI, exposure and gain as you want them, then right-click **Save** → **Copy
-assignment line** and paste the line over the entry. `no_roi_downsample` is the
-block-average factor for a camera with no ROI at all.
+How it compiles: every image holds its camera's trigger TTL (all camera lines are
+`TTL_OUT`) and reports its edge to its camera's stream from the host (an async
+RPC), so every image is one type to the ARTIQ compiler and no per-camera kernel
+code exists. Tests: `k-exp/tests/test_diagnostic_images.py` (incl. ARTIQ compiles
+with triggered, placeholder and inactive streams, and a negative control).
 
 The 2D-MOT and MOT Baslers (a2A3840-45um) are rolling-shutter cameras: a mid-sensor
 ROI exposes 15–40 ms *after* the trigger edge and reads out over ~16 ms, so their
@@ -59,12 +102,14 @@ xy, z and x cameras are global-shutter ace classics.
 | `data/img_<name>` | the frames, `(*xvardims, H, W)` uint8, gzip one chunk per frame |
 | `data/img_<name>_meta` | one record per shot: seq, t, t_target, hw_ts, hw_idx, exposure, gain (`waxa.data.camera_frames.META_FIELDS`); a NaN seq means no frame |
 | root attribute `camera_stream_<name>` | the stream's provenance: settings applied, counts (ok, failed, late, pushed, ...), the first events of each kind |
+| root attribute `diagnostic_images` | every image as the run took it: camera, `t_offset`, `t_stage` (and in s), frame index, own settings, `taken` |
 
 ```python
 from waxa.data.camera_frames import frames_present, frame_meta
 ok = frames_present(ad, 'img_mot')          # bool per shot
 exp = frame_meta(ad, 'img_mot')['exposure'] # what each frame was taken with
 ad.run_records['camera_stream_img_mot']     # the provenance JSON
+ad.run_records['diagnostic_images']         # where each image was taken (JSON)
 ```
 
 The frames do not wait for the end of the run: each one is pushed into the run's
@@ -130,4 +175,5 @@ def scan_kernel(self):
   gain only if nothing else changed them meanwhile.
 
 Tests: `wax/waxx-src/tests/test_camera_stream_client.py`,
-`k-exp/tests/test_camera_trigger_ttl.py`, `k-exp/tests/test_assignment_line.py`.
+`k-exp/tests/test_camera_trigger_ttl.py`, `k-exp/tests/test_assignment_line.py`,
+`k-exp/tests/test_diagnostic_images.py`.
