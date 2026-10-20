@@ -2,11 +2,13 @@
 
 Setting up a PC for the K experiment's code: running experiments, servers, and analysis. Do the lab-wide [PC Setup on weldwiki](https://github.com/weldlabucsb/weldwiki/wiki/PC-Setup) first -- Windows, the network, and programs, including Git, GitHub Desktop, Python 3.13 and `uv`.
 
+> **The best way to set up a K PC is the setup script: see [Quick setup](#quick-setup-recommended) below.** One line in a terminal installs the programs, clones the repos, sets the environment variables, builds the Python environment and the `kpy` Terminal profile, and ends with a report of what is still yours to do. The [by-hand steps](#by-hand) are the fallback, for redoing a single step or a PC the script cannot handle.
+
 All the K code lives in one folder, your **`%code%` directory**. At its top is the [code](https://github.com/ucsb-amo/code) repo -- the shared `uv` environment (`pyproject.toml`, `uv.lock`), VS Code settings and Claude Code setup. The other repos (`k-exp`, `wax` with `waxa` and `waxx`, `k-amo`, …) are cloned side by side inside it and together form one `uv` workspace.
 
-## Quick setup (machine control computers)
+## Quick setup (recommended)
 
-> New 2026-09-27. So far it has been tried as a dry run on kong and in scratch folders, not yet on a fresh PC: if a step fails, its report says which, and the by-hand steps below still work.
+For machine control computers, and for now analysis-only computers too (they need the full repo list anyway, see step 2 below). Used to set up a lab PC on 2026-10-20. If a step fails, the report says which: re-run just that step with `setup.bat -Only <step>` (below), or do it by hand.
 
 1. Do the lab-wide [PC Setup on weldwiki](https://github.com/weldlabucsb/weldwiki/wiki/PC-Setup) up to and including **Network setup**: Windows, the offline `scientist` account, internet. Skip its **Programs** section -- this setup installs them.
 2. Open a terminal as yourself (not "as administrator") and paste this one line:
@@ -19,9 +21,16 @@ All the K code lives in one folder, your **`%code%` directory**. At its top is t
 
 Run `code\setup\setup.bat` again any time: it skips what is already done, so re-run it after a reboot or a failed step. `setup.bat -WhatIf` says what it would do and changes nothing; the top of `code\setup\setup.ps1` lists every step and option, and `code\setup\pc_setup.json` holds the programs, repos and variables. On a PC set up before 2026-09-26, the same one line turns the existing code folder into a clone of `code` -- it lists the files it would replace and asks first.
 
+**Tips from using it**
+
+* **Start it with `setup.bat`**, not `setup.ps1`: Windows blocks running a `.ps1` directly ("running scripts is disabled on this system"). `setup.bat` passes the bypass for that one run. The same from a PowerShell prompt: `powershell -NoProfile -ExecutionPolicy Bypass -File .\setup\setup.ps1 <options>`.
+* **One step at a time:** `setup.bat -Only <step>` (several: `-Only repos,venv`). The steps are `windows`, `programs`, `userapps`, `drive`, `drives`, `repos`, `desktop`, `envvars`, `network`, `venv`, `terminal`, `verify`. For example `setup.bat -Only terminal` redoes the `kpy` Terminal profile (open Windows Terminal once first, so it has written its settings).
+* **GitHub Desktop:** it ignores repos sent to it until you have signed in and finished its welcome screen, and it asks you to confirm each one. The `desktop` step waits for you: it asks you to sign in first, then sends one repo at a time and waits for Enter after you click **Add repository**. If repos are missing from GitHub Desktop, run `setup.bat -Only desktop` (it adds every cloned repo).
+* **"Done" in the report** means the step did its part; anything you still have to do is listed separately at the end.
+
 ## By hand
 
-These are the steps the quick setup automates. Use them to set up a PC without it, or to redo one step.
+These are the steps the [quick setup](#quick-setup-recommended) automates -- use it if you can. Use these to set up a PC without it, or to redo one step (or re-run that step of the script with `setup.bat -Only <step>`).
 
 ## 1. Make the `code` folder and clone `code` into it
 
@@ -233,7 +242,7 @@ uv sync
 
 `uv sync` installs every workspace repo as an editable package, so `import kexp`, `import waxa`, `import waxx` work from anywhere. To update it later (pull the `code` repo, then `uv sync`), add a package, or fix a broken venv, see [Syncing / restoring the code environment](https://github.com/ucsb-amo/k-exp/wiki/Restoring-the-code-environment-from-a-backup).
 
-**Windows Terminal:** make new terminals open in the `kpy` environment. In a new terminal window (so it sees the environment variables from step 4), run:
+**Windows Terminal:** make new terminals open in the `kpy` environment. The setup script's `terminal` step does this (`setup.bat -Only terminal`); by hand, in a new terminal window (so it sees the environment variables from step 4), run:
 
 ```cmd
 %code%\.venv\Scripts\python %code%\setup\windows_terminal.py
