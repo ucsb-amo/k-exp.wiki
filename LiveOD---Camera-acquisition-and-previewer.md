@@ -57,6 +57,8 @@ python -m kexp.util.live_od.gui.remote_viewer_window
 
 The viewer discovers the server automatically over the network — no configuration needed.  Multiple viewers can be open at once.
 
+**Person hold and the viewer** (2026-10-20, offline-tested only).  Both liveOD windows show the run queue's person hold as an amber **HELD · Release** button beside Abort (`gui/hold_badge.py`: it polls the monitor server's `status_json`, and the server's UDP broadcast only triggers a re-poll; started from `main()`, never in tests).  The remote viewer uses the acquisition window's `StatusStrip` and catches up on (re)connect with POLL + GET_LOG.  Its Abort sends POLL, then RESET `{source: person, run_id}`; it sends nothing when no run is in progress, because that would count as a person's Reset and put the hold on.  RUN_STARTED carries an `info` dict; SHOT_TIMING, NEXT_RUN_ID and ADJUST_SPECS are broadcast.  Merging the two windows into one program (server on kong, viewer elsewhere) is planned, not built: `wax/waxx-src/waxx/util/live_od/UNIFY_PLAN.md`.
+
 > **Firewall requirement:** the viewer uses the lab network to find and connect to the server.  Both machines must have their firewall configured correctly, or the viewer will time out and fail to connect.  See [Network and Firewall Setup](Network-and-Firewall-Setup) for the one-time setup steps.
 
 ---
@@ -389,7 +391,8 @@ travel in END_RUN as before, so nothing is lost either way.  A client from
 before this change gets the original protocol from the new server; the new
 client against an older server (no `features` in the INIT_RUN reply) pushes
 nothing and ends the run the old way.  A request above 1 GiB prints a warning
-in the experiment's terminal.
+in the experiment's terminal.  POLL reports the writer's backlog
+(`writer_queue`: items, bytes, peak; a WARNING above 200 MB).
 
 The experiment-side entry points are `Expt.push_shot_data([(container,
 value), ...])` and `Expt.push_raw(specs)` (`waxx.base.expt`), usable from any

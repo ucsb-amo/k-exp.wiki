@@ -32,7 +32,8 @@ belonged to the terminal that started it. That gave three recurring problems:
   shared classifier, `run_gate.classify`) and one process that launches (the monitor server).
 - **Killed runs.** Killing the terminal, notebook or agent that started a run killed the run.
   A queued job is started *detached* by the server, so nothing on the submitting side can kill it,
-  and the queue never kills anything either: cancelling a running job goes through liveOD's Abort.
+  and the queue never kills anything on its own: cancelling a running job goes through liveOD's
+  Abort. The one exception is a person's **force kill** (see [Cancel](#cancel)).
 
 One process per chain: the monitor server is the only thing that launches queued runs, it runs
 them strictly one at a time, and it keeps its records on kong's local disk.
@@ -154,6 +155,13 @@ kq cancel 42 --yes
   its data file [y/N]"; anything but `y`, or no terminal, leaves the run going and prints how to
   follow or cancel it. A second Ctrl-C while following an abort just leaves.
 
+**Force kill** (`kq kill <id>`, or the panel's right-click **Force kill**; a person only, the server
+refuses an agent) is for when liveOD's Abort cannot reach the run: liveOD or the terminal closed,
+or the queue is out of step. It kills the job's process tree, checking each pid against its
+recorded creation time. **No cleanup runs**: coils, AOMs and shutters stay as the run left them
+until the next run or the monitor sets them. liveOD is told `RUN_EXITED`, so the run's file is
+kept as it was (not saved, not deleted), and a pending Abort is never sent after it.
+
 ### Pause, hold, release
 
 ```
@@ -197,21 +205,25 @@ any PC.
 
 ### The monitor panel in the Server Dashboard
 
-The dashboard runs the monitor server headless; its panel (the `monitor` entry) shows three tabs
-over the network, from any PC:
+The dashboard runs the monitor server headless; its panel (the `monitor` entry) is one page,
+usable over the network from any PC:
 
-- **Queue** - the queue's state pill (idle / running / launching / waiting / paused / held), the
+- **State bar** (collapsible, on top) - the monitor experiment's READY / LOADING / NOT READY pill
+  (click it to start or restart the monitor), and chips for the trust flag, the run fence, the held
+  connections (tweezer AWG) and the run loops. Its arrow opens the loop cards (the Sequences tab's,
+  Start / Stop) and the last ops-journal records.
+- **Queue table** - the queue's state (idle / running / launching / waiting / paused / held), the
   alarm banner, the person hold with Hold / Release, Pause / Resume for agent jobs and for all
-  jobs, a note when the queue will start a run loop again, and one row per job (place, id, state,
-  owner / submitter, label, class with `[cal]` when it declares calibrations, file, run id,
-  priority, due, after / chain, estimate, a source-changed warning, why it waits, when and by
-  whom). On the selected job: Cancel (asks first; for a job in the slot the question says liveOD's
-  Abort discards that run's file), Move up / down / to top / to bottom, Edit, Show log, Copy kq
-  command.
-- **State** - the monitor experiment's state, the trust flag, the run fence, the run loops (the
-  Sequences tab's cards, Start / Stop), the held connections (tweezer AWG), the SLM reinit lease and
-  the last ops-journal records.
-- **Monitor** - the monitor experiment's big READY / LOADING / NOT READY button.
+  jobs, and one row per job (place, id, state, owner / submitter, label, class with `[cal]` when it
+  declares calibrations, file, run id, priority, due, after / chain, estimate, a source-changed
+  warning, why it waits, when and by whom). A filter dropdown picks **All**, **Last N** (the
+  default, N = 15: the last N ended jobs plus every pending one) or **Pending**. An ended run that
+  had no file (`save_data=False`, the job's `no_file`) is shown gray unless it failed.
+- **Per-job right-click menu** - log, source, run again, edit, move, remove, abort, force kill.
+  **Run again** / **Run next** queue at once, without a question. With several rows selected, run
+  again / next, move to top / bottom, remove and copy act on all of them.
+- While a person hold or a pause is on, the button that ends it is amber, the HELD banner's colour
+  (`theme.HELD`).
 
 The Device Control GUI's Sequences tab shows one line about the queue under the hold row; the
 queue itself is driven from this panel or with `kq`.
@@ -510,7 +522,14 @@ not read it. Sync the file (git pull on kong, or copy it), or submit on kong.
 
 **"... is outside the folders the queue runs files from" (exit 6).** The file is not under
 `%code%` or `C:\lab\skynet_log` on kong. Move it there, or set `WAXX_RUN_QUEUE_ROOTS` in the
-monitor server's environment (that needs a server restart).
+monitor server's environment (that needs a server restart). From another PC, a path under that
+PC's own `%code%` is mapped to the same place under kong's `%code%` (since 2026-10-22; kq sends
+`client_code_root`), so `C:\Users\<you>\code\k-exp\...` runs kong's copy of the same file; the
+two copies must still match byte for byte.
+
+**"no such file on kong: ... put it in the workspace on both PCs" (exit 6).** You submitted from
+another PC and kong has no file at that path (after the `%code%` mapping above). Commit and pull
+it on kong, or copy it there and submit kong's path.
 
 **"no run queue is beaconing" (exit 4).** No monitor server answers (Server Dashboard down, or the
 monitor server stopped or crashed). Start it from the dashboard, or use `ar_direct` for a direct

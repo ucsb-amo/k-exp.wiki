@@ -55,6 +55,10 @@ one image's line; otherwise it is every image of that camera, all given the view
 values (check any that ran at their own). Tag value changes with a run id, like a
 calibration.
 
+With one frame key shown, the viewer's ROI box is that image's ROI: the stream sends each
+frame's crop with its tag (`TAG_FRAME` carries `roi`, which becomes the frame's `tag_roi`). The
+camera's own box, which **Save** stores, comes back when Options → Frames shows all frames.
+
 ## Taking them: `self.diag.img_<name>.trigger()`
 
 `Base(diagnostic_images=True)` is the default. `self.diag` is a fresh copy of the
@@ -129,6 +133,17 @@ file as soon as the host has it (liveOD's `PUT_DATA`; see the liveOD page), so
 END_RUN stays small whatever the run's length. A camera that is the run's
 acquisition camera, or shares its trigger line, gets a placeholder (`img_<name>`
 is a 1-byte stand-in, the record NaN) and a one-line note at the start.
+
+**The experiment keeps no copy of a stream frame** (since 2026-10-05). Stream containers are
+stream-only (`HostDataContainer(keep_run_data=False)`, a zero-memory view of the fill). Each shot
+goes through `Expt.queue_shot_data` into one bounded queue (`waxx.base.shot_data_queue`;
+`Expt.PUSH_QUEUE_MAX_BYTES` = 50 MiB, 2 retries, one sender thread). An item that does not fit, or
+that liveOD never takes, is **dropped and counted**, never resent at END_RUN, and its slot keeps
+liveOD's fill. The root attribute `aux_frames_dropped` (JSON per key: sent, dropped, reasons, the
+first dropped slots, slot clears) is written for every run with streams, zeros included;
+`ad.aux_frames_dropped` (`{}` when absent) and a banner show drops. `data_complete` is about the run
+camera only and is not changed by a drop. A warm-up or repeated slot queues a clear of that slot
+ahead of its new frame.
 
 ## Watching them live: the Diagnostic viewer
 
