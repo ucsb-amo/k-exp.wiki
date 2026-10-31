@@ -510,7 +510,7 @@ Structured JSON requests (the message starts with `{`):
 | `{"type": "reset_state", "operator": ..., "client": ...}` | GUI "Run MOT Observe" | `{"status": "ok", "reset": {...}}` — the reset experiment is launched; refused while a run fence is up or a reset runs |
 | `{"type": "get_journal", "n": N}` / `"since": "run_end"` | GUI changes window / pre-run stamp | journal records |
 | `run_scene` / `cancel_scene` / `arm_watchdog` / `extend_watchdog` / `disarm_watchdog` | GUI | scenes and watchdogs, run by the server |
-| `{"type": "run_loop", "action": "start" \| "stop" \| ..., "loop": ..., "owner": ..., "category": ...}` | Sequences tab / scripts | the server's run loops (TOF loop); a start without `"owner": "agent"` is a person's loop, a start without `"category"` yields (see below); an agent's stop of a person's holding loop is refused |
+| `{"type": "run_loop", "action": "start" \| "stop" \| ..., "loop": ..., "owner": ..., "category": ...}` | Monitor panel's Loops / scripts | the server's run loops (TOF loop); a start without `"owner": "agent"` is a person's loop, a start without `"category"` yields (see below); an agent's stop of a person's holding loop is refused |
 | `{"type": "run_queue", "action": ...}` | `kq`, the Queue tab | the run queue: `submit`, `insert`, `move`, `edit`, `cancel`, `list`, `describe`, `tail`, `pause`, `resume`, `hold`, `release` (see [Run queue (kq)](Run-queue-(kq)-and-the-monitor-server)) |
 | `{"type": "server", "action": "restart" \| "shutdown", "by": ..., "owner": ...}` | anyone | restart (exit code 3, restarted by the dashboard's supervisor) or stop this server cleanly (since 2026-10-09; see below) |
 
@@ -616,13 +616,13 @@ touch the monitor:
 - **Panel.** The dashboard's `monitor` panel has three tabs, served over the network: **Queue**
   (jobs, hold, pause, alarm), **State** (monitor state, trust, run fence, run loops, connections,
   SLM lease, journal) and **Monitor** (the READY / LOADING / NOT READY button). The Device Control
-  GUI's Sequences tab shows the person hold and one line about the queue.
+  GUI shows neither the queue nor the run loops: both are the Monitor panel's (since 2026-10-31).
 - **Monitor restarts.** A queue-launched run does not restart the monitor at its end; the server
   starts the monitor when the queue runs out (or starts again the loop the queue stopped). A
   monitor restart asked for while a job is in the slot or about to launch is deferred until then.
 - **Person hold.** "A person has the machine": agents' queued jobs wait, the run loops end after
   their run in progress and do not start, and the agents' occupancy check says busy. Set by
-  **Hold - a person has the machine** (Sequences tab), `kq hold`, or a person's Reset in liveOD;
+  the Monitor panel's **Hold...** button, `kq hold`, or a person's Reset in liveOD;
   never expires; only a request releases it, and an agent may not release a person's hold. Kept in
   `person_hold.json` beside the queue's files (`~/.waxx/run_queue` on kong); an unreadable file
   starts the server held.
@@ -631,7 +631,7 @@ touch the monitor:
   loop after its run in progress; an agent's job stops a **yielding** loop, whoever started it, and
   waits behind a **holding** one; an agent's stop request is refused only for a holding loop run
   for a person. **A start that names no category yields, a person's included** (user decision
-  2026-10-20; before, every loop started without `"owner": "agent"` held). The Sequences card's
+  2026-10-20; before, every loop started without `"owner": "agent"` held). The Loops card's
   *yields to agents / holds* toggle (default yields) is sent with Start. The queue starts the loop
   it stopped again, with the same category, when it has no more jobs (no hold, nothing paused). A
   loop's Start is refused while a job is in the slot or eligible now. Details:

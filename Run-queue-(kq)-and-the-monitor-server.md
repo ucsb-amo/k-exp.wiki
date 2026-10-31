@@ -183,8 +183,7 @@ request releases it, and an agent may not release a person's hold. It is kept in
 `person_hold.json` next to the queue's files, so a server restart does not drop it; if that file
 cannot be read, the server starts **held** and a person must release it.
 
-Ways it goes on: `kq hold`, the **Hold - a person has the machine** button on the Device Control
-GUI's Sequences tab (or the hold row in the monitor panel's Queue tab), and **a person's Reset in
+Ways it goes on: `kq hold`, the **Hold...** button in the Monitor panel, and **a person's Reset in
 liveOD** (see [Person hold rules](#person-hold-rules)).
 
 ### Where the logs live
@@ -208,10 +207,13 @@ any PC.
 The dashboard runs the monitor server headless; its panel (the `monitor` entry) is one page,
 usable over the network from any PC:
 
-- **State bar** (collapsible, on top) - the monitor experiment's READY / LOADING / NOT READY pill
-  (click it to start or restart the monitor), and chips for the trust flag, the run fence, the held
-  connections (tweezer AWG) and the run loops. Its arrow opens the loop cards (the Sequences tab's,
-  Start / Stop) and the last ops-journal records.
+- **State bar** (on top) - one sentence: *Live control ready / starting / off*, or *paused* with
+  the run that has the machine. A normal run is blue, never red. **Start live control** shows only
+  while it is off and no run is known; **Start liveOD** only while liveOD can be started; the
+  warning that the device tabs may not match the hardware only when no run has the machine (the
+  run's end state settles it). **Loops** opens the loop cards (Start / Stop; the only GUI with
+  them) with the active or waiting loop named beside it; **⋯** has Start / Restart live control
+  and warm start; the arrow opens the details and the last ops-journal records.
 - **Queue table** - the queue's state (idle / running / launching / waiting / paused / held), the
   alarm banner, the person hold with Hold / Release, Pause / Resume for agent jobs and for all
   jobs, and one row per job (place, id, state, owner / submitter, label, class with `[cal]` when it
@@ -225,8 +227,11 @@ usable over the network from any PC:
 - While a person hold or a pause is on, the button that ends it is amber, the HELD banner's colour
   (`theme.HELD`).
 
-The Device Control GUI's Sequences tab shows one line about the queue under the hold row; the
-queue itself is driven from this panel or with `kq`.
+The queue is driven from this panel or with `kq`; the Device Control GUI does not show it. The
+table's default columns are #, state, file (the name; red when it changed since submit), label,
+run and est.; the header's right-click menu shows others (filepath is the full path), saves the
+layout as this PC's default (**Save as default columns**), and holds Follow new jobs and Refresh
+list. The counts other than queued are in the tooltip beside the filter.
 
 ### Exit codes
 
@@ -391,8 +396,8 @@ loop and always held. Agent- and queue-started loops behave as before.
 
 - Start request: `{"type": "run_loop", "action": "start", "loop": "auto_tof", "owner": "person" |
   "agent", "category": "yields" | "holds"}` (`owner` absent: `person`; `category` absent:
-  `yields`; anything else is refused). The Device Control GUI's Sequences card (and the same card
-  in the Monitor panel) has a **yields to agents / holds** toggle left of ⚙, set to *yields* at
+  `yields`; anything else is refused). The Monitor panel's loop card has a
+  **yields to agents / holds** toggle left of ⚙, set to *yields* at
   every launch of the GUI; it is sent with the next Start, and the confirm names it. While the loop
   runs the toggle shows the loop's own category and is locked: to change it, stop and start again.
 - Stop request: `{"type": "run_loop", "action": "stop", "loop": ..., "owner": "person" | "agent"}`.
@@ -410,8 +415,9 @@ loop and always held. Agent- and queue-started loops behave as before.
   paused leave it alone).
 - Shown: `status_json.run_loops.<key>` and the `run_loop` broadcast carry `category`,
   `category_source` (`request` / `default`), `on_behalf_of` and `categories` (the server knows
-  categories); the Monitor panel's loop chip reads e.g. `BEC TOF loop: running · yields`, with the
-  owner in its tooltip; the queue's loop note names the category. Ops journal: `run_loop_start`
+  categories); the name beside the Monitor panel's Loops reads e.g. `BEC TOF loop running`, or
+  `BEC TOF loop waiting for the queue` while the queue has it stopped, with the category and
+  owner in its tooltip. Ops journal: `run_loop_start`
   (`category`, `category_source`), `run_loop_stop` (`owner`, `category`), `run_loop_stop_refused`,
   `run_queue_loop_stop` (`category`, `job_owner`, `loop_owner`), `run_queue_loop_resume`
   (`category`, `on_behalf_of`).
@@ -502,7 +508,7 @@ hardware test; that test restarted the whole Server Dashboard instead.)
 ## Troubleshooting
 
 **My (an agent's) job just waits, and the reason says a loop "holds".** By design: an agent's job
-never stops a holding loop. A person stops it (Sequences tab or the Monitor panel), or starts it
+never stops a holding loop. A person stops it (the Monitor panel's Loops), or starts it
 again as *yields*. Since 2026-10-20 a loop started with no category yields, so this happens only
 when someone chose `holds`. (Before 2026-10-20 the reason read "was started by a person": every
 loop started without `"owner": "agent"` held; on 2026-10-09 loops started by `loop_ctl.py` / TOF
@@ -514,7 +520,7 @@ it was up less than 10 s), then submit again. Reads keep working meanwhile.
 
 **Agent jobs wait with "held: Reset in liveOD at HH:MM:SS".** Someone pressed Reset in liveOD and
 the server put on a person's hold. Only a person can lift it: `kq release` (as a person) or
-Release in the Queue tab / Sequences tab. Agents cannot and should not.
+Release in the Monitor panel. Agents cannot and should not.
 
 **"your copy differs from kong's" / "could not be read to check that it matches" (exit 6).** You
 submitted from another PC and your file at that path is not byte-identical to kong's, or kq could
