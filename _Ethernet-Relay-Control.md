@@ -5,7 +5,18 @@ You will need the NCD config tool, as well as some supporting files. [Download t
 ## Controlling the Relays
 Navigate to the webpage for the ethernet relay. Choose "Web-i" at left. Now you have buttons to control the relays.
 
-You can also drive the relays from Python. `kexp.control.ethernet_relay.EthernetRelay` (a potassium-specific subclass of the generic `waxx.control.ethernet_relay` class) exposes named methods like `source_on`/`source_off`, `read_source_status`, `restart_artiq`, `toggle_artiq_main_power`, and `artiq_satellites_on`/`off` — handy for scripting things like a remote ARTIQ restart.
+You can also drive the relays from Python: `from kexp import EthernetRelay` exposes named methods like `source_on`/`source_off`, `read_source_status`, `read_relay_status`, `kill_magnets`/`enable_magnets`, `restart_artiq`, `toggle_artiq_main_power`, and `artiq_satellites_on`/`off`. From a terminal: `python -m kexp.control.ethernet_relay status | source on|off | magnets on|off | artiq-restart all|main|satellites`.
+
+### One user at a time: the interlock server owns the relay (since 2026-11-17)
+
+The board accepts **one TCP connection at a time**. When every dashboard's relay panel, the interlock server and scripts each opened their own connection (a new one every few seconds), the board refused the overlaps all day and, several times in 2026-11, stopped answering port 2101 until it was power cycled.
+
+Now the **interlock server is the board's only user**. `EthernetRelay` is a client of the interlock server (same methods as before); so are the Ethernet Relay panels and remote control. The interlock server reads all four relays every 5 s; panels show that reading.
+
+- Enabling the magnets from anywhere goes through the interlock's checks (refused while tripped, before PLC data, while the relay is not answering).
+- ARTIQ restarts run as a job on the interlock server; one that is interrupted restores the crates' power.
+- With no interlock server running, `kill_magnets()` and `source_off()` still go to the board directly (switching off is always safe); everything else raises.
+- Do not open the board directly (`EthernetRelayDirect`, raw sockets, `relay_talk`-style notebooks) while the interlock server runs: that is a second user again. The Web-i page (port 80) and the NCD config tool are for setup; stop the interlock server first if the config tool needs the board.
 
 ## Connecting to a new relay board
 Move the jumper near the ethernet port to the "setup"/"config" position. Connect the board to an ethernet port on your computer. Go to adapter options (Win + R, run ncpa.cpl), right click the adapter it is connected to, and choose "Properties". Find "Internet Protocol Version 4 (TCP/IPv4)", select it, and click the Properties button.

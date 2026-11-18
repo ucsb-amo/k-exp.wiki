@@ -137,6 +137,14 @@ show `WAXX_AGENT_LABEL` as their submitter when it is set; a person's show `user
 What an agent may not do: cancel, move or edit a person's job; release a person's hold; resume
 (or replace) a person's pause. The server refuses these and kq prints the refusal.
 
+The one exception (2026-11-17): **a person directly tells an agent to release the hold.** The
+agent then runs `kq release --instructed-by <who> --hold-since <start>`, where `<start>` is the
+hold's start as `kq status` shows it (`HH:MM:SS`, or `MM-DD HH:MM` for a hold from an earlier
+day). The server releases only a hold with that start and journals `instructed_by` on the
+`run_queue_release` record. The permission covers that one hold: once it is released, no later
+hold has the same start, so the instruction cannot be reused. A server older than this change
+ignores the two fields and still refuses.
+
 ### Cancel
 
 ```
@@ -167,8 +175,13 @@ kept as it was (not saved, not deleted), and a pending Abort is never sent after
 ```
 kq pause [--all] [--reason R]   # stop launching agent jobs (--all: every job); the running one is not touched
 kq resume [--all]
-kq hold [reason]                # a person's hold: agents' jobs wait
+kq hold [reason]                # a person's hold: agents' jobs wait; lapses by the lab's rule
+kq hold --never [reason]        # ... never lapses by itself (hands-on work)
+kq hold --for 2h | --until 21:00   # ... lapses at that time
+kq hold                         # on a hold that is on: counts as activity (and with an option
+                                # above, changes how it lapses)
 kq release                      # lift it
+kq release --instructed-by jp --hold-since 14:03:11   # an agent, told by a person to (above)
 ```
 
 The **person hold** means "a person has the machine". While it is on:
@@ -178,10 +191,39 @@ The **person hold** means "a person has the machine". While it is on:
   progress and do not start;
 - the agents' occupancy check reports the machine busy (`held`).
 
-It never expires and never lifts by itself (the server logs a reminder every 30 min). Only a
-request releases it, and an agent may not release a person's hold. It is kept in
-`person_hold.json` next to the queue's files, so a server restart does not drop it; if that file
-cannot be read, the server starts **held** and a person must release it.
+A request releases it, and an agent may not release a person's hold unless a person told it to
+release that one (see above). Since 2026-11-16 a hold also
+**lapses by itself** under a rule set in advance, so a forgotten hold does not block the machine
+all night (see [When a hold lapses](#when-a-hold-lapses)). The server logs a reminder every 30
+min while it is on. It is kept in `person_hold.json` next to the queue's files, with its last
+activity, so a server restart does not drop it; if that file cannot be read, the server starts
+**held**, never lapses, and a person must release it.
+
+#### When a hold lapses
+
+Each hold has an *expiry*: the lab's rule (the default), **never** (`kq hold --never`, or "Never
+lapses" in the Hold dialogs: hands-on work), or a set time (`--for` / `--until`). The lab's rule is
+`kexp/config/person_hold.py` (`HOLD_POLICY`, read when the monitor server starts):
+
+- a hold set by a **Reset in liveOD** lapses an hour after the last person activity, at any hour;
+- **any** hold lapses in quiet hours (19:00-07:00 and all weekend) once an hour has passed with no
+  person activity; a hold idle since the afternoon lapses at 19:00.
+
+Person activity, as the monitor server sees it: a hold request while the hold is on, a person's
+Reset in liveOD, a person's queue or loop request, a Device Control change, a composite op or
+scene, the trust / fence buttons, a run announcing itself (a request marked `owner: agent`, and the
+monitor experiment's own traffic, never count; one without an owner counts as a person's). While a
+person's queued job is in the slot or eligible to launch, the hold does not lapse at all. A set
+time is not moved by activity, but it waits for a person's job too.
+
+Every hold line (`kq status`, the Monitor panel, liveOD's badge, the Sequences tab) ends with how
+it ends: "-- lapses at 21:30 unless a person is active", "-- lapses at 21:30", or "-- never lapses
+by itself". A lapse is logged (`PERSON HOLD LAPSED`) and journaled (`run_queue_hold_lapsed`, with
+the rule, the last activity and what it was); a change of expiry is journaled as
+`run_queue_hold_changed`. No agent decides a lapse, and an agent releases a hold only when a person told it to release that one.
+
+The server sees only software activity: someone working on the optics table without touching the
+software looks idle. For that, put the hold on with **never**.
 
 Ways it goes on: `kq hold`, the **Hold...** button in the Monitor panel, and **a person's Reset in
 liveOD** (see [Person hold rules](#person-hold-rules)).
@@ -371,7 +413,8 @@ behalf; liveOD refuses that for a run with data while an Abort is pending).
   `reset_liveod.py --own-run`) never set it. Neither does liveOD's own abort of a run whose data
   file is unusable (source `liveod`).
 - A hold set by a Reset is a person's hold: only a person releases it (`kq release`, the Release
-  button).
+  button, or an agent a person told to release it), or it lapses an hour after the last person activity (see
+  [When a hold lapses](#when-a-hold-lapses)). Another Reset while it is on counts as activity.
 - An older liveOD without the counts is watched by the level of `reset_requested`; that fallback
   exempts runs the queue launched for an agent. It misses a Reset cleared between two polls.
 
@@ -520,7 +563,9 @@ it was up less than 10 s), then submit again. Reads keep working meanwhile.
 
 **Agent jobs wait with "held: Reset in liveOD at HH:MM:SS".** Someone pressed Reset in liveOD and
 the server put on a person's hold. Only a person can lift it: `kq release` (as a person) or
-Release in the Monitor panel. Agents cannot and should not.
+Release in the Monitor panel. An agent may not on its own, but a person can tell an agent to
+release it (`--instructed-by`, `--hold-since`; see above). Left alone, it lapses an hour after
+the last person activity (the hold line says when); see [When a hold lapses](#when-a-hold-lapses).
 
 **"your copy differs from kong's" / "could not be read to check that it matches" (exit 6).** You
 submitted from another PC and your file at that path is not byte-identical to kong's, or kq could
