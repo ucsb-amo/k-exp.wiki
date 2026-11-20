@@ -219,6 +219,10 @@ my name is `live_od`, and you can reach me at `192.168.1.76:54321`."  Any client
 the LAN hears this and knows where to connect — no one has to know the port number in
 advance.
 
+Broadcasts are not free: every device on the subnet has to receive each one.  Too many
+from one PC has taken kong off the network before (see
+[Network problems we have seen](#network-problems-we-have-seen)).
+
 ---
 
 ## Ping — checking if a machine is reachable
@@ -320,3 +324,19 @@ tries to connect to the liveOD GUI:
 
 All of this happens automatically — no one typed in any IP addresses.  The broadcast
 is what makes it work.
+
+---
+
+## Network problems we have seen
+
+Real failures on the lab LAN, newest first.  Add to this list when you find one.
+
+- **Kong drops off the lab network when all its servers are running** (2026-11-20).
+  Kong sent 60 discovery broadcasts a second and the lab switch paused its network
+  port.  Fixed by turning Flow Control off on kong's lab adapter and by sending each
+  broadcast once instead of twice.
+  [Full entry in Demons](Demons#kong-drops-off-the-lab-network-when-all-its-servers-are-running).
+- **Kong's servers advertised its Broida address instead of its lab address**
+  (2026-11-19).  Clients that also had a Broida connection reached kong over the
+  wrong network, and liveOD's camera host refused them.  Fixed in beacon (commit
+  `9064b7f`): a PC with a `192.168.1.x` address always advertises that one.

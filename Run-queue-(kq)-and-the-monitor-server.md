@@ -593,6 +593,11 @@ launch. Submit again, or use `--allow-drift` if that is what you mean.
 gate blocked. The banner says why (liveOD unreachable, a `wedged` run, an Abort pending on a run
 with data, ...). A person has to look; the queue does not waive those.
 
+**Kong loses the lab network a few seconds after the monitor server starts.** It is not the monitor
+server. Kong's servers together send too many broadcasts and the lab switch pauses kong's network
+port; the monitor server is only the last one started. See
+[Demons: Kong drops off the lab network when all its servers are running](Demons#kong-drops-off-the-lab-network-when-all-its-servers-are-running).
+
 **`kq status` says free but the machine is busy.** `kq status` is the queue only. Look at liveOD
 and the monitor panel (or `occupancy.py`).
 
