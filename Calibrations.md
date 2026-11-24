@@ -3,8 +3,7 @@
 How to redo the numbers the experiment depends on. Each section says what to check first, which file
 to run, which analysis to run, and where the number goes.
 
-**Writing a number down, always:** comment out the old line, never delete it, and tag the new one
-with its run id and date:
+**Writing a number down, always:** comment out the old line (I like to keep a few old values for an easy check on how much things are moving), and tag the new one with its run id and date:
 
 ```python
 # self.t_raman_pi_pulse = 9.600e-06 #96086, 2026-11-21
