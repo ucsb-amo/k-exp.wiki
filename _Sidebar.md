@@ -23,6 +23,7 @@
 *   [Numerology — which parameters do what](Numerology-‐-which-parameters-do-what)
 *   [Placeholder objects and shared references](Placeholder-objects-and-shared-references)
 *   [Commonly used kexp objects](_Commonly-used-kexp-objects)
+*   [Calibrations: how to redo them](Calibrations)
 *   [Calibration write-back](Calibration-write-back-(waxx.calibration))
 
 # Devices & Control
