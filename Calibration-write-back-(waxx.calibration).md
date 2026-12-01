@@ -282,7 +282,7 @@ decay envelope by AICc) and `noise`.
 **Weighting: `noise="unweighted"` by default here.** waxa's `fit_rabi` keeps its own default
 (`noise="auto"`, "sem" when there are repeats) for every other caller - that was not changed. The
 choice is from a coverage study on synthetic flops with a known pi time
-(`kexp/analysis/calibrations/coverage_study_rabi_pi_time.py`, seeds and cases in the file;
+(`k-exp/tests/coverage_study_rabi_pi_time.py`, seeds and cases in the file;
 2026-10-09, 300 seeds per row). An honest error bar has pull std about 1, about 68 % of pulls
 within 1 sigma and 95 % within 2:
 
