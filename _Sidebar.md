@@ -6,6 +6,7 @@
 *   [Intro to networking concepts](Networking-intro)
 *   [Syncing / restoring the code environment](Restoring-the-code-environment-from-a-backup)
 *   [Starting up the experiment](Starting-up-the-experiment)
+*   [Power outage recovery](Power-outage-recovery)
 *   [Run queue (kq) and the monitor server](Run-queue-(kq)-and-the-monitor-server)
 *   [Standard terminology](Standard-terminology)
 
