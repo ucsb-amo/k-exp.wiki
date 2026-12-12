@@ -11,9 +11,9 @@ Most of our stuff should be OK after an outage. The interlock will need to be re
 5. **Earth shim current supplies.** Check that their outputs are on. The Gwinstek and the Thorlabs ones are the ones that turn themselves off.
 6. **Ion pumps.** Check that both are still on, using the "SIP Power" program on kong.
 7. **Tweezer painting.**
-   - The AWG is still on and has the correct waveform loaded. You can see it on the scope at the control desk.
-   - The RF driver (BNC) is still set to FM, with external source and maximum FM depth.
-   - If the waveform was lost, re-upload it with `k-jam\mbl\keysight_tweezer_paint_33500b.py`, which pushes it to the Keysight at 192.168.1.122. For background, see the notes: [Switching to Keysight from Siglent for tweezer painting](https://docs.google.com/document/d/11tzbmMhPQ-lycEPc1OWHo9MnWyrR9bsQly9bz8DF_WQ/edit?tab=t.mgn8f5xypce3#heading=h.adilz5czzu8m) (2026-08-10) and [the final RF chain](https://docs.google.com/document/d/11tzbmMhPQ-lycEPc1OWHo9MnWyrR9bsQly9bz8DF_WQ/edit?tab=t.mgn8f5xypce3#heading=h.2sj22v960iyk) (2026-08-12). The script doesn't set external AM, so check that external AM is still on (the paint-amp DAC sets the depth, with the null near -4.99 V).
+   - The Keysight AWG is still on and has the correct waveform loaded. You can see it on the scope at the control desk.
+   - The RF driver (Berkeley Nucleonics Corporation) is still set to FM, with external source and maximum FM depth.
+   - If the waveform was lost, re-upload it with `k-jam\mbl\keysight_tweezer_paint_33500b.py`, which pushes it to the Keysight at 192.168.1.122. For background, see the notes: [Switching to Keysight from Siglent for tweezer painting](https://docs.google.com/document/d/11tzbmMhPQ-lycEPc1OWHo9MnWyrR9bsQly9bz8DF_WQ/edit?tab=t.mgn8f5xypce3#heading=h.adilz5czzu8m) (2026-08-10). The script doesn't set external AM, so check that external AM is still on (the paint-amp DAC sets the depth, with the null near -4.99 V).
 8. **Light-sheet Siglent.** Still on, at 80 MHz and 1.4 Vpp with a 50 Ω load.
 9. **Preci and ALS.** Check that both are still on.
    - After the 2026-12-11 outage the Preci was at 0 A. Once it was turned back up, it snapped to 0 A driver current again because it was overheating: its chiller had turned off (see step 1).
