@@ -1,33 +1,88 @@
-# Scanning variables
+# Saving and loading data
 
-See [the quick start experiment page](https://github.com/ucsb-amo/k-exp/wiki/Quick-Start---anatomy-of-an-experiment) for an example of the scanning syntax. Basically, we define an "xvar" for each of our independent variables. The experiment `scan` method runs one shot of the experimental sequence (`scan_kernel`) for each unique combination of the values of all the xvars, and takes a set of images for each shot which can be used to compute an OD.
+How scans are run, how data is saved, and how to load it. A **run** is one submitted experiment; its **run id** is its number. **Load runs with `from waxa import atomdata; ad = atomdata(run_id)`; the file itself is messy for scans, `atomdata` organizes it.**
 
-# How we save data
+## Scanning
 
-Our data is saved using various methods of the `waxa.data.DataSaver` class (in `waxa`, the analysis/data layer). As part of `Base.__init__`, a `DataSaver` object is created as the attribute `ds` of the experiment class.
+Define an "xvar" for each independent variable (syntax: [Quick Start](Quick-Start---anatomy-of-an-experiment)). `scan` runs one shot of `scan_kernel` for every unique combination of xvar values, taking a set of images per shot.
 
-Images are the most common thing we save, but you can also log arbitrary per-shot quantities (sampler voltages, APD counts, scope traces) via the DataVault — see [DataVault — Saving experiment data](https://github.com/ucsb-amo/k-exp/wiki/DataVault---Saving-experiment-data).
+## Saving
 
-The run's .hdf5 file on the BananaStand (`%data%`, `<date>/<run id>_<time>_<experiment>.hdf5`) is created by liveOD when the experiment registers the run (`finish_prepare`): it starts with the parameters, the run information (the run id) and a pre-allocated dataset for every DataVault container. liveOD then holds the one open handle on it for the whole run: the camera's images go in as they are taken, and so does everything the experiment pushes shot by shot (the diagnostic camera frames and their records, scope traces). At the end the experiment sends only the final parameters and the small containers; liveOD unshuffles what still needs it, finalises the file and marks it `run_complete`. See [LiveOD](https://github.com/ucsb-amo/k-exp/wiki/LiveOD---Camera-acquisition-and-previewer), *Data pushed during the run*.
+- Data is saved by the `waxa.data.DataSaver` object `self.ds`, created in `Base.__init__`.
+- Images are the most common data. Anything else per shot (sampler voltages, APD counts, scope traces) goes through the DataVault: [DataVault: Saving experiment data](DataVault---Saving-experiment-data).
+- File: `%data%\<date>\<run id>_<time>_<experiment>.hdf5` on the BananaStand.
 
-Storage: `data/images` and every integer image stack of at least 256 kB are gzip-compressed one chunk per frame (`waxa.data.h5_image`); scope traces are float32, one chunk per shot. A run with the diagnostic frames is about four times smaller than it would be uncompressed, and reading needs nothing special. `ad.run_records` holds the string root attributes, among them each auxiliary stream's `camera_stream_<key>` provenance. The `_lite/` copies are made on demand by `atomdata` or the data browser, never by liveOD: the images cropped to the ROI, the camera-stream frame stacks (`img_<name>`) left out — they are most of a run file and not what a lite copy is for; their per-shot `_meta` records stay, so `frames_present` / `frame_meta` still answer, and the root attribute `lite_dropped_keys` (JSON, in `ad.run_records`) lists what was left out — and everything else verbatim. `ad.save_lite_copy(include_streams=True)` keeps the frames (since 2026-10-06; lite files made before carry them).
+**Life of a run file**
 
-The file is human readable with HDF5Viewer (graphically) or with the python module h5py. The website for HDF5Viewer makes you give them all sorts of information, but we have the installer in the software folder on the shared google drive.
+1. liveOD creates it when the experiment registers the run (`finish_prepare`): parameters, run info (run id), and a pre-allocated dataset per DataVault container.
+2. During the run liveOD holds the one open handle: camera images and everything pushed per shot (diagnostic camera frames and records, scope traces) go in as taken.
+3. At the end the experiment sends only the final parameters and the small containers; liveOD unshuffles what needs it, finalises the file and marks it `run_complete`.
 
-# Data loading and analysis
+See [LiveOD](LiveOD---Camera-acquisition-and-previewer), *Data pushed during the run*.
 
-The hdf5 objects load quickly from file, but are not well organized, especially in the case of runs with 2D scans. To deal with this, we have the `atomdata` class (`from waxa import atomdata`), which you instantiate with a run ID (`ad = atomdata(run_id)`).
+**Storage**
 
-The purpose of `atomdata` is to pull data from an hdf5 file and construct it into a useful form, and additionally to compute useful things from the data like ODs, fits to the data, atom number, etc. 
+- `data/images` and every integer image stack of at least 256 kB: gzip, one chunk per frame (`waxa.data.h5_image`). Scope traces: float32, one chunk per shot. Reading needs nothing special. A run with diagnostic frames is ~4x smaller than uncompressed.
+- `ad.run_records` holds the string root attributes, including each auxiliary stream's `camera_stream_<key>` provenance.
+- **`_lite/` copies** are made on demand by `atomdata` or the data browser, never by liveOD:
+  - images cropped to the ROI; camera-stream frame stacks (`img_<name>`) left out (most of a run file), but their per-shot `_meta` records stay, so `frames_present` / `frame_meta` still work;
+  - the root attribute `lite_dropped_keys` (JSON, in `ad.run_records`) lists what was left out; everything else is verbatim;
+  - `ad.save_lite_copy(include_streams=True)` keeps the frames (since 2026-10-06; earlier lite files carry them).
 
-The dimensionality of the attributes of the atomdata will depend on the number of independent variables -- they are in general going to be hypercubes of whatever thing you've computed (atom number, OD, images, etc), with one axis per xvar. For example, a scan over two independent variables `xvar1` and `xvar2` will have `atomdata.OD` of shape `(len(xvar1),len(xvar2),px,py)`, where the OD has `px` by `py` pixels. For runs which have multiple pictures taken per shot (as there might be with dispersive or fluorescence imaging), the data will have the dimensions `(len(xvar1),len(xvar2),N_img_per_shot,px,py)`. In analysis, the image index is treated like an xvar.
+**Looking inside a file:** HDF5Viewer (graphical; installer in the software folder on the shared Google Drive, since their website demands personal information) or Python `h5py`.
 
-The loading process and associated analysis is very quick, so I am not that concerned about having it happen every time we want to access data. This has the added benefit of reanalyzed data updating alongside our analysis code.
+> 📷 **Screenshot needed:** HDF5Viewer open on a run file, showing the top-level groups (`data`, `run_info`, `params`) with the `data` group expanded to list the containers.
+> Save as `images/saving-loading-hdf5viewer.png` and replace this box with `![HDF5Viewer showing a run file's groups](images/saving-loading-hdf5viewer.png)`.
+
+## Finding a run: the Data Browser
+
+Start it from the **Data Browser** Start-menu shortcut or `data_browser.bat` ([Starting up the experiment](Starting-up-the-experiment)).
+
+![Data Browser: run list with date filters and searches, run summary, xvars and data containers](images/data-browser-window.png)
+
+- **Top row:** **Refresh**; **From/To** dates; **3 hours / Today / 3 days / 1 week / 1 month** set the date range; **Auto** (green when on) reloads when new runs appear; **Loaded** is the number of runs listed.
+- **Search row:** **by run ID** + **Go** jumps to a run; the experiment, xvarname and tag boxes filter the list. **Fields** chooses the columns; the cog holds options (data directory, dark mode, auto-refresh interval, hotkeys).
+- **Bottom panels** for the selected row: run summary (tags, comment), xvars (min, max, unit, N), the DataVault containers the run saved, and links to the experiment file and the `.hdf5` file.
+- **Double-click** a row to copy its run ID. **Right-click** for **Create Lite Dataset**, **Copy Run ID**, **Open H5 File**, **Search Params…**, tags and comment.
+
+## Loading and analysis
+
+`ad = atomdata(run_id)` pulls the data from the file and computes ODs (optical density images), fits, atom number, etc. Loading is fast, so it is redone every time; reanalysed data updates with the analysis code.
+
+- `atomdata(0)` is the newest run, `atomdata(-1)` the one before it.
+- **ROI** (the crop box around the atoms): if the run has none saved, a window asks you to draw one. Pass `roi_id=<other run id>` to reuse that run's ROI, or a key from `roi.xlsx` in the data folder.
+- `lite=True` loads the small pre-cropped copy (the ROI is then ignored).
+
+Attributes are hypercubes with one axis per xvar (scanned variable):
+
+| Run | `ad.od` shape (ROI-cropped OD) |
+|---|---|
+| 2 xvars (`xvar1`, `xvar2`), `px` by `py` pixels | `(len(xvar1), len(xvar2), py, px)` |
+| Several pictures per shot (dispersive, fluorescence) | `(len(xvar1), len(xvar2), N_img_per_shot, py, px)`; the image index is treated like an xvar |
+
+**Repeats:** use the repeat statistics, which are always there: `ad.avg` (mean over repeats), `ad.std` (standard deviation) and `ad.sem` (standard error of the mean). Each has the same attributes as `ad`, e.g. plot `ad.avg.atom_number` with error bars from `ad.sem.atom_number`. With no repeats, `ad.avg` is the data and `ad.std` / `ad.sem` are zero. ⚠️ `ad.avg_repeats()` is deprecated and does nothing.
+
+`ad.od_raw` is the full-frame OD. Post-run analysis while running the machine: Jupyter notebooks in `k-jam/analysis`.
+
+<details>
+<summary><b>Reference: how a run file is read (since 2026-10-06)</b></summary>
 
 ## How a run file is read (since 2026-10-06)
 
-A run file is one gzip chunk per frame, with the chunks of every dataset — the run camera's frames and each diagnostic stack — interleaved in the order they arrived, so no dataset can be read without passing over the whole file. Read chunk by chunk, as h5py does by default, the data share (BananaStand over SMB) serves about 15 MB/s: run 85125 (503 MB, nine diagnostic stacks) took 45 s to load, 39 s of it reading. Read in one sequential pass the same share serves 50–70 MB/s, and the bytes are the same either way. So `atomdata` opens the file with HDF5's core driver — one read of the whole file into memory, every dataset then read from there — when the file is under 4 GiB and a quarter of the memory available; up to half the available memory it makes one sequential pass to put the file into the OS cache and then opens it normally; a larger file is read chunk by chunk as before. 85125 now loads in about 12 s. The timing line printed on load shows the mode (`h5_open[core]=8.3s`), and `WAXA_H5_READ_MODE=auto|core|warm|direct` forces one for a process (`waxa.atomdata_base.open_run_file`).
+Chunks of every dataset (run camera plus each diagnostic stack) are interleaved in arrival order, so reading any dataset passes over the whole file. Chunk by chunk (h5py default) the BananaStand share (SMB) gives ~15 MB/s; one sequential pass gives 50-70 MB/s. Run 85125 (503 MB, nine diagnostic stacks) took 45 s (39 s reading) before, ~12 s now.
 
-The repeat statistics (`ad.avg`, `ad.std`, `ad.sem`) are computed on first use for a data container of 32 MiB or more (the diagnostic stacks) rather than at load — the rule the large attributes already followed — which on 85125 saved another 4 s and 3.5 GB per load. The change was checked bit for bit against the previous loader on seven runs.
+| File size vs available memory | How `atomdata` opens it |
+|---|---|
+| Under 4 GiB and a quarter of memory | HDF5 core driver: read the whole file into memory once |
+| Up to half of memory | One sequential pass to warm the OS cache, then a normal open |
+| Larger | Chunk by chunk, as before |
 
-For now, we use Jupyter notebooks in `k-jam/analysis` to do the post-run analysis while we run the machine.
+- The load line shows the mode (`h5_open[core]=8.3s`). Force one with `WAXA_H5_READ_MODE=auto|core|warm|direct` (`waxa.atomdata_base.open_run_file`).
+- `ad.avg`, `ad.std`, `ad.sem` are computed on first use for data of 32 MiB or more (the diagnostic stacks), not at load. On 85125 this saved another 4 s and 3.5 GB per load. Checked bit for bit against the old loader on seven runs.
+
+</details>
+
+## If something's wrong
+
+- **Slow load of a big run:** check the `h5_open[...]` mode in the load line; set `WAXA_H5_READ_MODE` if needed.
+- **Missing diagnostic frames in a lite copy:** they were left out; use `ad.save_lite_copy(include_streams=True)`.

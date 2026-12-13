@@ -1,133 +1,108 @@
 # Starting up the experiment
 
-This is the practical "I sat down at the machine, now what do I launch" runbook.
-It describes the pieces that need to be running and how they're started on
-**kong** (the main lab control PC, `192.168.1.76`).
+What to launch when you sit down at **kong** (the main lab control PC, `192.168.1.76`). **Start the Server Dashboard and the LiveOD server on kong, in that order. Any experiment that saves data fails without LiveOD.**
 
-> **Note:** We no longer use `artiq_master` / `artiq_dashboard`, and we no longer
-> use the tray launcher. Everything is launched from the **Server Dashboard** and
-> the **LiveOD Server**, both of which run on kong. All hardware-owning servers
-> and their GUIs are managed through the Server Dashboard.
+Everything is launched from these two programs. There is no `artiq_master`, `artiq_dashboard` or tray launcher any more.
 
-## The environment variables everything depends on
+## 1. Environment (first time on a PC only)
+Kong is already set up. On another PC the machine-level variables come from [PC setup](PC-Setup); a script that errors at once with a strange path has one of them missing or wrong.
 
-The launch scripts assume a few machine-level environment variables are set (these get configured during [PC setup](https://github.com/ucsb-amo/k-exp/wiki/PC-Setup)):
+<details>
+<summary><b>Reference: environment variables</b></summary>
 
 | Variable | What it is |
 |---|---|
-| `%code%` | The root of your `uv` workspace — the folder that contains `k-exp`, `wax`, `k-amo`, etc. |
-| `%kpy%` | A command that activates the project's `uv` virtual environment (the scripts `call %kpy%` before doing anything). |
-| `%db%` | Path to the ARTIQ `device_db.py` (`kexp/util/db/device_db.py`). |
-| `%data%` | The data directory (BananaStand). Read by `waxa`'s `server_talk` to know where to save. See [Changing the data directory](https://github.com/ucsb-amo/k-exp/wiki/Changing-data-directory). |
+| `%code%` | Root of the `uv` workspace (the folder holding `k-exp`, `wax`, `k-amo`, ...) |
+| `%kpy%` | Command that activates the project's `uv` virtual environment (scripts `call %kpy%` first) |
+| `%db%` | The ARTIQ device database, `kexp/util/db/device_db.py` |
+| `%data%` | The data directory (BananaStand), read by `waxa` to know where to save; see [Changing the data directory](Changing-data-directory) |
 
-If a script errors immediately with a path that looks wrong, a missing/incorrect env var is the usual cause.
+</details>
 
-## 1. Launch the Server Dashboard (on kong)
+## 2. Server Dashboard (on kong)
+- [ ] Open the **Server Dashboard**: Start Menu shortcut **Dashboard**, or `server_dashboard.bat` in `kexp/_bat/`, or from a `kpy` terminal:
+  ```cmd
+  python -m kexp.util.dashboard.server_dashboard_app
+  ```
+  The `.bat` starts it with `pythonw` (no console window); what the servers print goes to the dashboard's **Log** panel (and **Open log folder** in its menu bar).
+- [ ] Wait for the window title **kexp Server Dashboard - kong**. The status bar (bottom right) reads **N running, M idle**; with the normal kong setup that is **15 running, 2 idle** (the two idle ones are the PCO and Andor camera servers, which are not started on kong).
+- [ ] Open the **Running Servers** panel and check that every server except those two shows a green dot and **running**.
+  - ⚠️ It must run on kong: the serial devices (lasers, interlock, magnetometer, picomotor) are all plugged into kong.
 
-Open the **Server Dashboard** on kong — use the Start Menu shortcut, or run
-`server_dashboard.bat` from `kexp/_bat/`, or from a `kpy` terminal:
+![Server Dashboard on kong with every server panel docked: Monitor (queue), Device Control, Precilaser, HMR Magnetometer, TPI, Bristol, Raman intensity](images/startup-server-dashboard.png)
 
-```cmd
-python -m kexp.util.dashboard.server_dashboard_app
-```
+On kong the dashboard auto-starts 15 servers and embeds each one's GUI as a panel (tabs along the bottom of each dock area).
 
-The Server Dashboard is the single point of control for all hardware-owning
-servers and their GUIs. When launched on kong it auto-starts every server that
-owns a piece of hardware, and embeds each server's GUI as a panel inside the
-dashboard window. The serial devices (lasers, interlock, magnetometer,
-picomotor, etc.) are all connected to kong for now, so the dashboard must run
-there.
+<details>
+<summary><b>Reference: the 17 servers (15 start on kong, 2 stay idle)</b></summary>
 
-Servers auto-started on kong:
-
-| Server | What it controls |
+| Server | Controls |
 |---|---|
-| **ALS Laser** | ALS laser (serial) |
-| **Precilaser** | Precilaser (serial) |
-| **Interlock** | Interlock (serial) |
-| **HMR Magnetometer** | Magnetometer (serial) |
-| **PDXC Picomotor** | Picomotor controller (serial) |
-| **Bristol Wavemeter** | Bristol wavemeter |
-| **Basler Cameras** | Basler cameras |
-| **Keysight Supplies** | Keysight power supplies |
-| **Monitor** | Device-state monitor (real-time device control between shots) and, since 2026-10-09, the **run queue**; headless, its panel shows Queue / State / Monitor tabs (see [Run queue (kq)](Run-queue-(kq)-and-the-monitor-server)) |
+| ALS Laser | ALS laser (serial) |
+| Precilaser | Precilaser (serial) |
+| Interlock | Interlock (serial) |
+| HMR Magnetometer | Magnetometer (serial) |
+| PDXC Picomotor | Picomotor controller (serial) |
+| Bristol Wavemeter | Bristol wavemeter |
+| Basler server · Camera Viewer | Basler cameras |
+| Keysight Supplies | Keysight power supplies |
+| Raman FP lock | The Raman laser's Fabry-Perot lock (serial; owns its COM port) |
+| Raman intensity | Raman beam intensity PID (serial; owns its COM port) |
+| TPI Signal Generators | TPI RF signal generators |
+| Power Meters | Thorlabs PM100 power meters plugged into this PC |
+| Coil temp → Zabbix, Magnetometer → Zabbix | Headless; push the coil temperature and magnetic field to Zabbix (lab monitoring). One copy per lab: a second dashboard shows it as EXTERNAL |
+| Monitor | Real-time device control between shots, and the **run queue**. Headless; its panel shows "Live control ready" and the queue ([Run queue](Run-queue-(kq)-and-the-monitor-server)) |
+| PCO camera server, Andor camera server | Headless, **idle** on kong: start them from the **Servers** menu only when you need them |
 
-The servers announce themselves on the lab network (a UDP beacon every ~0.5 s —
-see [Network and Firewall Setup](https://github.com/ucsb-amo/k-exp/wiki/Network-and-Firewall-Setup)),
-so experiments and GUIs on other machines find them automatically — you don't
-type IP addresses.
+</details>
 
-The dashboard also embeds a few client-only panels for one-stop control:
-**Remote Control**, **Ethernet Relay**, and **Device Control**.
+Also embedded (client-only): **Remote Control**, **Ethernet Relay**, **Device Control** (see [Real-time device control](Real-Time-Device-Control-(Monitor))).
 
-> All GUIs are now managed through the Server Dashboard — there is no separate
-> tray launcher, and you no longer start each GUI from its own `.bat` or
-> shortcut. Use the per-panel Start / Stop / Restart buttons in the dashboard if
-> you need to recycle an individual server (e.g. to free a COM port).
+The **Running Servers** panel lists every server the dashboard supervises, running or idle: **■** stops one, **↻** restarts it, **▶** starts an idle one.
 
-A panel is either docked in the dashboard or popped out: **⧉** in its header
-moves it into a window of its own (own taskbar button, can sit on another
-monitor); **⧉** again, or closing that window, puts it back.
+![Running Servers panel: each supervised server with its running or idle state](images/dashboard-running-servers-panel.png)
 
-**Taskbar.** Every GUI has its own taskbar button. The terminal windows behind
-them (the dashboard's, titled "Dashboard", liveOD's and every other GUI's)
-share one terminal button instead of sitting next to their GUIs. A new GUI
-joins by calling `waxa.taskbar.group_console()` next to its
-`SetCurrentProcessExplicitAppUserModelID`.
+- To recycle one server (e.g. to free a COM port), use its **Start / Stop / Restart** buttons in the dashboard. Don't launch GUIs from their own `.bat` files.
+- Servers announce themselves by UDP broadcast every ~0.5 s ([Network and Firewall Setup](Network-and-Firewall-Setup)), so other PCs find them automatically. You never type IP addresses.
+- **⧉** in a panel header pops it into its own window (own taskbar button, can go on another monitor). **⧉** again, or closing the window, docks it back.
 
-## 2. Launch the LiveOD Server (on kong)
+## 3. LiveOD server (on kong)
+- [ ] Open **LiveOD**: Start Menu shortcut **LiveOD Server**, or `live_od.bat` in `kexp/_bat/`, or:
+  ```cmd
+  python -m kexp.util.live_od.gui.main_window
+  ```
+- [ ] Wait for the window **LiveOD Server** to open. It is ready for the next run when the top-left pill is grey **Idle** and the run label beside it reads **Next run: N** (N is the next run ID).
+  - **Next run: (unavailable)** means it cannot read the run-ID counter on the data drive: check `B:` before you submit anything.
+  - The pill turns green **Running** while a run is taking shots, then **Saving**, **Saved**. Other pills: **Camera…** (waiting for the camera), **Aborting** / **Aborted**, **Stalled** (no shot for several shot periods), **Error**.
+  - ⚠️ With `save_data=True` and a camera set up, no LiveOD running means the experiment raises a `RuntimeError` at startup: usually `[LiveOD] Could not connect to LiveOD server` (from `Base.__init__`), else `No liveOD server connection found`.
 
-**Required for any experiment that saves data.** If `save_data=True` and no
-LiveOD server is running, the experiment throws a `RuntimeError` at startup.
+> 📷 **Screenshot needed:** LiveOD Server window just after it starts, idle: grey **Idle** pill, **Next run: N** label, camera button, empty progress bar, with the Log panel visible.
+> Save as `images/startup-liveod-ready.png` and replace this box with `![LiveOD Server window, idle and ready](images/startup-liveod-ready.png)`.
 
-Open the **LiveOD** server on kong — use the Start Menu shortcut, or run
-`live_od.bat` from `kexp/_bat/`, or from a `kpy` terminal:
+LiveOD manages the cameras, talks to running experiments over the network, and saves the images. Any PC on the lab network can open a read-only viewer: the **Viewer (LiveOD)** shortcut, `live_od_viewer.bat`, or `python -m kexp.util.live_od.gui.remote_viewer_window`. See [LiveOD](LiveOD---Camera-acquisition-and-previewer).
 
-```cmd
-python -m kexp.util.live_od.gui.main_window
-```
-
-The LiveOD Server manages the cameras, communicates with running experiments
-over the lab network, and saves the image data to the data drive.
-
-The output window should say **"Mother is watching..."** once the server is up
-and ready for the next run.
-
-Anyone on the lab network can open a read-only **remote viewer** to watch the
-live OD without running the server themselves — use the **Viewer (LiveOD)**
-shortcut, `live_od_viewer.bat`, or:
+## 4. Run an experiment
+Submit from **any** PC on the lab network ([Quick-Start](Quick-Start---anatomy-of-an-experiment)).
 
 ```cmd
-python -m kexp.util.live_od.gui.remote_viewer_window
-```
-
-See [LiveOD — Camera acquisition and previewer](https://github.com/ucsb-amo/k-exp/wiki/LiveOD---Camera-acquisition-and-previewer)
-for details.
-
-## 3. Run experiments
-
-With the Server Dashboard and LiveOD Server up on kong, experiments can be
-submitted from **any** computer on the lab network — they discover the LiveOD
-Server and the device servers automatically over the network. See
-[Quick-Start — anatomy of an experiment](https://github.com/ucsb-amo/k-exp/wiki/Quick-Start---anatomy-of-an-experiment).
-
-**`ar` submits to the run queue** (since 2026-10-09 20:54). `ar my_expt.py` is
-`kq run my_expt.py`: it queues the file on the monitor server, waits for its
-turn, prints the run's output and exits with the run's exit code. The run
-itself is started by the monitor server, on kong, from kong's copy of the file
-(which must match yours and lie under `%code%` or `C:\lab\skynet_log`). The old
-direct path is **`ar_direct my_expt.py`** (= `artiq_run --device-db %db%
-my_expt.py`), which nothing gates. See
-[Run queue (kq) and the monitor server](Run-queue-(kq)-and-the-monitor-server).
-
-```cmd
-ar my_expt.py          :: queued (kq run)
+ar my_expt.py          :: queued (= kq run): waits its turn, prints the output, exits with the run's code
 kq list                :: what is queued and running
-ar_direct my_expt.py   :: direct, outside the queue
+ar_direct my_expt.py   :: direct, outside the queue (= artiq_run --device-db %db% my_expt.py); nothing gates it
 ```
+
+- The monitor server runs the job on kong from **kong's copy** of the file. It must match yours and lie under `%code%` or `C:\lab\skynet_log`.
 
 ## Handy extras
+- `fix_run_id.bat`: nudges the run-ID counter forward if a crashed or aborted run left it stuck.
+- `data_browser.bat`: browse saved runs.
+- `mot_observe.bat`: queues `mot_observe.py` with `ar`: an experiment that resets every DDS and turns the MOT (and the inner coil) on. It takes the core. The **Run MOT Observe** button in Device Control runs the same file.
 
-- `fix_run_id.bat` — nudges the run-ID counter forward if a crashed/aborted run left it stuck.
-- `data_browser.bat` — opens the data browser for poking at saved runs.
-- `mot_observe.bat` — quick MOT-observe view.
+![Data Browser: run list with date filters and searches, run summary, xvars and data containers](images/data-browser-window.png)
+
+## If something's wrong
+- **Script errors at once with a wrong-looking path:** an environment variable in step 1 is missing or wrong.
+- **`RuntimeError` "Could not connect to LiveOD server" or "No liveOD server connection found":** LiveOD is not running (step 3).
+- **LiveOD shows `Next run: (unavailable)`:** it cannot read the run-ID counter; check that the data drive `B:` is mapped.
+- **Run ID counter stuck after a crash:** run `fix_run_id.bat`.
+- **A server shows idle or red in Running Servers:** use its **▶** / **↻** button; if it fails again, read the **Log** panel.
+- **Servers time out and kong drops off the network:** see [Demons](Demons#kong-drops-off-the-lab-network-when-all-its-servers-are-running).

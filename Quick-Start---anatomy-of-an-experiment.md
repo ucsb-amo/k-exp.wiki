@@ -1,115 +1,88 @@
+# Quick start: anatomy of an experiment
 
-A very basic experiment looks something like this:
+An experiment is a class with `prepare`, `run` and `analyze` methods. **Always inherit from both `EnvExperiment` and `kexp.Base`, call `Base.__init__` first in `prepare`, and end `prepare` with `finish_prepare()`.**
 
 ```python
 from artiq.experiment import *
 from kexp import Base, img_types, cameras
 import numpy as np
 
-# experiments are classes with a prepare, run, and analyze method
-# always inherit from artiq.EnvExperiment and kexp.Base
 class MyExperiment(EnvExperiment, Base):
     def prepare(self):
-        # Base init, sets up device objects + parameters
-        Base.__init__(self, 
+        Base.__init__(self,
             camera_select=cameras.xy_basler,
             imaging_type=img_types.ABSORPTION,
             save_data=True)
 
-        # set up a scanned variable ("xvar") called 't_tof'
-        self.xvar('t_tof', np.linspace(100,500,5)*1.e-6)
-  
-        # must finish prepare with this:
-        self.finish_prepare(shuffle=True)
+        self.xvar('t_tof', np.linspace(100,500,5)*1.e-6)   # scanned variable
+        self.finish_prepare(shuffle=True)                  # required
 
-    # define scan_kernel, run once per value of the xvars
     @kernel
-    def scan_kernel(self):
-        self.mot(self.p.t_mot_load)   # traps a MOT for t_mot_load seconds (kexp.base.cooling)
-        self.release()                # kills MOT beams + field (kexp.base.cooling)
-        delay(self.p.t_tof)           # move the timeline cursor forward by t_tof (time-of-flight)
-        self.abs_image()              # performs an absorption image (kexp.base.image)
+    def scan_kernel(self):                # once per xvar value (one "shot")
+        self.mot(self.p.t_mot_load)       # trap a MOT (kexp.base.cooling)
+        self.release()                    # MOT beams + field off
+        delay(self.p.t_tof)               # advance the timeline: time of flight
+        self.abs_image()                  # absorption image (kexp.base.image)
 
-    # set up the run. the loop over xvar values happens in scan. For each value of the xvar, `scan_kernel` will be run once.
     @kernel
     def run(self):
         self.init_kernel()
         self.load_2D_mot(self.p.t_2D_mot_load_delay)
         self.scan()
 
-    # run the save data step after the experiment is done.
-    # This part must be included exactly as shown.
-    def analyze(self):
+    def analyze(self):                    # copy exactly
         import os
         expt_filepath = os.path.abspath(__file__)
         self.end(expt_filepath)
-        
 ```
 
+Words used below: an **xvar** is a scanned parameter; a **shot** is one run of the sequence (one atom cloud); a **kernel** is code compiled and run on the ARTIQ hardware (the Sinara crates); the **timeline** is the hardware's schedule of events, which `delay(t)` moves forward ([ARTIQ basics](ARTIQ-basics)).
 
-In the following sections, I'll break down what each part of the above example experiment does, and why it is necessary.
+To run it: save the file under `kexp/experiments/` (working templates: `default_experiments/gm_tof.py`, `cmot_tof.py`), then from a `kpy` terminal in that folder run `ar my_expt.py`. The queue runs kong's copy of the file, which must match yours and lie under `%code%`; the liveOD server must be running first. See [Starting up the experiment](Starting-up-the-experiment), section 4.
 
-# `prepare`
+## 1. `prepare`
 
-### Inheritance and init
-All experiments start by defining the experiment as a class (henceforth, "the experiment") which inherits from `artiq.experiment.EnvExperiment` and `kexp.Base` and defining a `prepare` method. We begin the `prepare` method by running the `Base.__init__`, whose arguments determine how the experiment is set up. Note that we do not run the init for `EnvExperiment`.
+- **Do not** run `EnvExperiment.__init__`; only `Base.__init__`.
+- Put experiment-specific setup below it: xvars, overridden parameters, new temporary parameters, a device you are testing.
+- Parameters are attributes of `self.params` (short: `self.p`), an `ExptParams` object from `kexp.config`. "A parameter" always means one of these.
 
-The selection of the camera also happens here, as an argument to `Base.__init__`. Valid camera options are defined as the attributes of the `cameras` object, an instance of the `camera_frame` class defined in `kexp.config.camera_id.py`. This includes `cameras.andor`, `cameras.xy_basler`, etc. This selection also controls which TTL is to be used for camera triggering, and, together with `setup_camera`, where the APD pickoff stage goes.
+`Base.__init__` options you will use most:
 
-One entry is not a camera: `cameras.apd` is the APD behind the pickoff beamsplitter on the Andor port. Selecting it means acquiring through the APD instead of camera frames — the pickoff stage is moved in and your kernel reads the APD — with optical parameters set alongside the Andor's in `kexp.config.camera_id`. It works with absorption or dispersive imaging; choose `imaging_type` as for any camera. See [Base experiment parent class](Base-experiment-parent-class.md).
+| Argument | Effect |
+|---|---|
+| `camera_select` | Detector: `cameras.andor`, `cameras.xy_basler`, ... (defined in `kexp/config/camera_id.py`). Also picks the camera trigger TTL |
+| `cameras.apd` | Not a camera: the APD behind the pickoff beamsplitter on the Andor port. The stage moves in and your kernel reads the APD |
+| `imaging_type` | `img_types.ABSORPTION` or `DISPERSIVE`. Sets exposure, beam intensity, images per shot, SLM configuration |
+| `save_data=False` | Takes images but saves nothing and preallocates no file. For live tuning with e.g. 10000 repeats |
+| `setup_camera=False` | Runs everything in `Base` but acquires nothing (no frames, no APD, stage left where it is). Does not turn off `save_data` |
+| `suppress_live_od=True` | Turns off liveOD entirely (frames and saving) |
+| `warmup_shots=N` | `N` full-sequence warm-up shots before the scan, with no camera and no data (default 0) |
 
-We also select what kind of imaging will be done. This controls the default settings for exposure times, imaging beam intensity, how many images to expect per shot, and how to configure the SLM between absorption or dispersive imaging. The image types are actually just integers, but for ease of readability they are organized into a container object called `img_types` which can be imported directly from `kexp` (e.g. `img_types.ABSORPTION`).
+Full list and the detector table: [Base experiment parent class](Base-experiment-parent-class).
 
-We can also choose to run an experiment, take images, but not save the data. This is useful for experiments which repeat the same sequence forever, allowing us to tweak things in real-time and see the effects on different parts of the experiment. You can disable saving of data by passing `save_data=False` to `Base.__init__`. When this is chosen, the data object is not preallocated to include space for the images generated by a run. This is useful if you want to run 10000 repeats so that you can see the effects of your actions in real time, but don't want to preallocate a many GB file on the server (and wait the time that it takes to do so).
+`finish_prepare(shuffle=True)` takes shots in random order (the default). See [Scan loop](Scan-loop-and-parameter-scanning).
 
-Lastly, you can choose to run an experiment with all the bells and whistles of `Base` (and all of its peculiarities), but without acquiring anything — no camera frames, no APD, and the APD pickoff stage left where it is. Do so by passing to `Base.__init__` the argument `setup_camera=False`. This does not by itself turn off `save_data`; `suppress_live_od=True` turns off liveOD entirely, frames and saving both.
+## 2. `run`
 
-### Experiment setup
-You should then write your experiment-specific setup code in the `prepare` method below the `Base.__init__`. This includes things like inidicating scanned parameters, overwriting default parameters or defining temporary new parameters for this experiment, or even setting up some new device that you are testing out or only plan to use for this experiment. 
+Runs on the ARTIQ hardware (the Sinara crates), so it needs `@kernel`.
 
-Here, I've defined one parameter to be scanned over with the key `t_tof` using the experiment method `xvar` (provided by `Base`). This refers to the key of an attribute of the `kexp.config.ExptParams` object, which is itself an attribute of the experiment accessible with key `params` (or `p`, for short) defined in `Base.__init__`. That is, you can access the parameters via `self.p` or `self.params`. Unless otherwise noted, when we refer to something as "a parameter", we mean an attribute of the experiment's `kexp.config.ExptParams` object.
+- **`init_kernel()`**: initializes DDS, DAC, samplers, shuttler, imaging. Has keyword arguments to skip parts, so you don't reset a device someone else is using.
+  - The data file is created earlier, in `finish_prepare`, when the run registers with the liveOD server (which returns the run ID and file path). Experiment and liveOD talk over a network socket and acknowledge each shot's images.
+  - ⚠️ With the defaults (`save_data=True`, `setup_camera=True`) and no liveOD server running, `Base.__init__` or `finish_prepare` raises a `RuntimeError` ("Could not connect to LiveOD server" / "No liveOD server connection found"). Start the [liveOD](LiveOD---Camera-acquisition-and-previewer) GUI first.
+- **`load_2D_mot(t)`**: makes sure the 2D MOT is on before starting. Note the capital `D` and the time argument.
+- **`scan()`**: loops over xvar values. Per shot: get the next xvar values, update parameters and derived parameters on the host, send them to the hardware, run `init_scan_kernel`, `scan_kernel`, `cleanup_scan_kernel`, step to the next indices.
+  - ⚠️ `init_scan_kernel` and `cleanup_scan_kernel` are overridden in `Base`, so edits affect every experiment. Change your `scan_kernel` instead.
 
-Once all this is done, you should finish your `prepare` method with `finish_prepare()`. This method accepts a few arguments, most important of which I've explicitly passed in the code above. This causes the experimental runs ("shots") to be taken in random order, and defaults to true if not passed explicitly.
+## 3. `scan_kernel`
 
-# `run`
-This is the built-in ARTIQ method that refers to everything that will happen during the experiment, including all the code that will be compiled and run on the hardware (Sinara, the crates). Since it generically contains things that will run on the hardware, it must have a `@kernel` decorator. This way the ARTIQ compiler will know to check it and compile for the control system if necessary.
+Your sequence for one shot. Stages like `mot`, `release`, `abs_image` read their own parameters, so you can scan those even though they don't appear in your file.
 
-We do not put so much in the `run` method these days, but 2/3 of the following are mandatory.
+- Put the cursor on a stage and press `F12` (or right click, "go to source") to see which `self.p.*` it uses. See [Numerology](Numerology-‐-which-parameters-do-what).
 
-### `init_kernel`
-This function initializes all of the hardware devices (DDSs, DACs, samplers, shuttler, imaging, etc.). There are a large number of keyword arguments that let you disable various parts of the initialization process, in order to avoid bugs in certain testing scenarios, or to avoid resetting a device that another lab member may be using.
+## 4. `analyze`
 
-The data file itself is *not* created here anymore — it's created earlier, back in `finish_prepare`, when the experiment registers the run with the `liveOD` server (which hands back the run ID and the file path). For experiments that use the camera (most of them -- any experiment with `save_data=True`), the experiment and `liveOD` talk to each other over a network socket (not through the data file), and each shot's images are acknowledged as they land. If `save_data=True` but no `liveOD` server is running, `finish_prepare` raises a `RuntimeError` — so start the liveOD GUI before you run.
+Runs at the end of every experiment. Copy it exactly.
 
-### `load_2D_mot`
-While I won't call out every method I use in the example experiment above, `load_2D_mot` is done here in `run` (before `scan`) to make sure the 2D MOT is actually on before the experiment starts. (Note the capital `D`, and that it takes a time argument.) Some of our experiments explicitly turn it on between shots, but not all, so as a safety measure we do this here.
-
-### `scan`
-This method does a few things in sequence, once per value of the xvar (or per unique set of values, in the case of multiple xvars).
-
-1. Obtain the next set of xvar values to be used
-2. Use those xvar values to replace the corresponding parameter values for this shot, and compute any derived parameters (say, lists of voltages for a voltage ramp, where the voltage end point is being varied)
-3. Send the updated list of params to the compiled experiment running on the hardware. This is necessary since the parameter updates and derived parameter computations have to happen on the host machine (the PC)
-4. **Run any code that needs to happen between each shot** (`init_scan_kernel`, overridden in `Base`)
-5. **Run the next shot of the experiment** (`scan_kernel`) with the updated parameters
-1. Run code that should happen immediately after each shot (`cleanup_scan_kernel`, overridden in `Base`)
-5. Step to the next indices (`step_scan`) to be used to index into the xvars for the next shot
-
-All of this is behind the scenes, with the most common exception being that one wants to modify the behavior of the `init_scan_kernel` or `cleanup_scan_kernel`, the code that runs between shots. These methods are overridden in `kexp.Base`. Any changes made to these will affect every experiment, so unless you are sure this is what you want, it is best practice to instead just modify your `scan_kernel` to reflect the desired behavior.
-
-For a detailed description of how the scanning code works, see [the wiki page on the scan loop](https://github.com/ucsb-amo/k-exp/wiki/Scan-loop-and-parameter-scanning).
-
-## `scan_kernel`
-This is the experimental sequence, the set of operations you want to do per shot in your experiment. Here I'm loading the mot, releasing it, and waiting some time before absorption imaging. 
-
-Note that the functionalized stages (`mot`, `release`, and `abs_image`) themselves depend on parameters, and so their behavior could be modified by setting an xvar to scan over one of the relevant parameters, even though the parameters do not appear explicitly in the experiment file. It is a very common operation while running the machine to press `F12` (or right click + "go to source") to look at how a cooling stage function is written to see which parameters should be scanned to modify its behavior.
-
-For each shot in this example, the value of `self.params.t_tof` will be different, allowing us to piece together what the cloud looks like as it expands over time after being released.
-
-# `analyze`
-
-This is always run at the end of each experiment in order to deal with some cleanup tasks, mostly involving the saving of data. 
-
-By this point [the camera GUI (`liveOD`, a separate python process)](https://github.com/ucsb-amo/k-exp/wiki/LiveOD---Camera-acquisition-and-previewer) has already created the data file (back in `finish_prepare`) and written the images into it as the shots ran. The last thing the experiment needs to do is format the parameters so that scanned parameters have their values replaced by the full lists that were scanned over as xvars. This must happen after the experiment is done, since now the compiled code has executed -- the compiler is type-safe and so gets very fussy if you try to overwrite a float with a list.
-
-If `save_data=False`, no data file is kept — the run was only ever a live-tuning session and nothing is written to the server.
+- liveOD (a separate process, see [LiveOD](LiveOD---Camera-acquisition-and-previewer)) has already created the file and written the images.
+- `end()` swaps each scanned parameter back from its last value to the full list scanned. This has to wait until the kernel is done, because the compiler won't let you overwrite a float with a list.
+- With `save_data=False`, no file is kept.

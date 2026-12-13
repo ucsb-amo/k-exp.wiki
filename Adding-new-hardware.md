@@ -1,48 +1,87 @@
-# Setting up an AOM
+# Adding new hardware
+
+How to add hardware to the K experiment: an AOM (acousto-optic modulator) channel, a TTL or DAC line, a camera, a LAN device, an Ethernet relay. **Name every channel in its `*_id.py` file and keep the `Tweezer LAN` spreadsheet current.**
 
 ## DDS-controlled AOM
 
-A typical arrangement is to have an AOM driven by an RF amplifier whose RF source is an ARTIQ DDS channel from one of the Urukul cards. The DDS (**d**irect **d**igital **s**ynthesizer) produces a static frequency RF tone in the range 1-400 MHz, with power up to +10 dBm (measured in software as "amplitude", ranging from 0.0 to 1.0).
+An AOM is usually driven by an RF amplifier fed by a DDS (direct digital synthesizer) channel on an Urukul card: a fixed-frequency tone, 1-400 MHz, up to +10 dBm (software "amplitude" 0.0-1.0).
 
-<!-- <details>
-<summary> <b> Step-by-step -- DDS driven AOM </b> </summary>
-<br> -->
-
-* Identify an available DDS channel on an Urukul card
-* Determine the urukul card number and the channel number
-    * The channel number goes from 0 at the top to 3 at the bottom of each card
-    * The urukul card number can be tricky to determine. The best way to find it is probably to look in the device control GUI -- each column represents an urukul card, starting from `urukul0` on the left. Otherwise, consult the `device_db.py` file (for the K experiment, `kexp/util/db/device_db.py`) to see how the urukul cards are distributed among the different crates.
-* Open `kexp/config/dds_id.py` where the `dds_frame` class is defined.
-* Note how each DDS channel is assigned by a `dds_assign` statement. You will be adding another one for the DDS you are going to use.
-    * We try to keep them in order by urukul index (first arguemnt in `dds_assign`) and then channel number
-* Add a new assignment statement -- pick a name for your dds channel (for example, `my_dds`) and assign it as follows. In this example, the DDS channel is on urukul 1, channel 3:
+- [ ] Pick a free DDS channel and find its Urukul card number and channel number.
+  - Channel: 0 at the top to 3 at the bottom of the card.
+  - Card: in the device control GUI each column is a card, starting at `urukul0` on the left. Or see `kexp/util/db/device_db.py`.
+- [ ] Open `kexp/config/dds_id.py` (class `dds_frame`) and add a `dds_assign` line, in order by Urukul index then channel. This one is Urukul 1, channel 3:
     ```python
     self.my_dds = self.dds_assign(1,3,
                                 default_freq = 80.e6,
                                 default_amp = 0.3,
                                 ao_order = -1)
     ```
-<!-- </details> -->
+  - `default_freq` (Hz), `default_amp` (0 to 1): what the channel turns on to.
+  - `ao_order`: the AOM diffraction order used, `+1` or `-1`.
+  - `double_pass` (default `True`): the AOM is double-passed, used in detuning calculations.
+  - `transition` (`'D1'` or `'D2'`, default `'None'`): set for near-resonant light, so detunings can be given in linewidths (`default_detuning`).
+  - `dac_ch_vpd` (default `-1`, none): DAC channel that sets the power by voltage.
+- **Power by analog voltage** (VVA, PID set point): add `dac_ch_vpd = self._dac_frame.test_dac.ch` to `dds_assign` (details in the reference below).
 
-## Controlling an AO power with an analog voltage (PID or direct VVA control)
+## TTL and DAC lines
 
-One might also make use of a voltage-variable attenuator (VVA) between the DDS and the RF amplifier (installed by default in most of our amplifier boxes), in order to provide control over the RF power via an analog voltage. 
+- **TTL** (digital, ~0 V low, ~4.4 V high): add in `kexp/config/ttl_id.py`, class `ttl_frame`, with `self.name = self.assign_ttl_out(n)` or `self.assign_ttl_in(n)`, `n` the TTL number (how to count them: TTL reference below).
+- **DAC** (analog voltage output, a Zotino card with 32 channels): name it in `kexp/config/dac_id.py`, class `dac_frame`, with `self.name = self.assign_dac_ch(n, v=<start voltage>)`.
 
-<details><summary> Enabling/disabling VVA control on an amplifier box </summary>
-The VVA is overridden to pass as much RF as possible when its selector switch is in "MAN" (manual) mode. If the switch is instead set to "EXT" (external), the VVA control voltage is sourced from the BNC feedthru on the front panel of the box.
-</details>
+## Cameras
 
-<details><summary> A note on VVA nonlinearity </summary>
-The VVA we most commonly use is <a href="https://www.minicircuits.com/pdfs/ZX73-2500+.pdf">this one</a>, though it is discontinued. Newer replacement models function similarly. Note how the attentuation varies very nonlinearly with control voltage.
-</details></br>
+Each camera is one named entry in `camera_frame` in `kexp/config/camera_id.py`; the experiment picks it with `camera_select=cameras.<name>` (see [LiveOD](LiveOD---Camera-acquisition-and-previewer)). Put defaults (exposures, amplitudes, resolution, magnification) **there**, not in the parameter classes.
 
-In this case, we usually want the DDS amplitude is kept constant and the RF power that reaches the AOM is controlled instead by a VVA. whose control pin voltage is controlled by a device which produces an analog voltage.
+| Camera | Entry in `camera_id.py` | Driver |
+|---|---|---|
+| Basler USB3 | `BaslerParams(serial_number='...', trigger_ttl=_ttl.<line>, ...)` | `waxx.control.cameras.basler_usb.BaslerUSB`; several Baslers can share a PC, the serial number picks one |
+| Andor 897 EMCCD | `AndorParams(serial_number='...', trigger_ttl=_ttl.andor, ...)` | `beacon.drivers.andor.driver` (`waxx.control.cameras.andor` re-exports it), served by the Andor camera server |
+| Other | needs a new params class and a wrapper class | |
 
-The most common configurations are either to get this analog voltage directly from ARTIQ via one of its **d**igital to **a**nalog **c**onverter (DAC) channels, or by using the DAC channel to provide a set-point to a device performing PID (feeding its output to the VVA) to stabilize the reading of a photodiode to a particular voltage.
+- [ ] Name the camera's trigger input in `ttl_id.py` first; `trigger_ttl=_ttl.<line>` points at it.
+- [ ] Add `self.my_camera = BaslerParams(...)` in `camera_frame`. The attribute name becomes the camera's `key`.
 
-In either case, we want the DDS object (which represents our AOM and has the functions we'll use to control it) to reflect the way we want to control the power -- with an analog voltage (either a setpoint for PID or directly driving the VVA), rather than with its DDS amplitude. To achieve this, we specify the `dac_ch_vpd` argument of the `dds_assign` method of `dds_frame` as an integer specifying the DAC channel we used.
+## New device on the LAN
 
-We also name our DAC channels in a `dac_frame`, similarly to how we do DDS channels. Thus when you specify the `dac_ch_vpd`, it is best to get the channel from a named DAC channel in the `dac_frame`. See the following example, where we set the DDS on `urukul1_ch3` to be connected to the DAC channel `test_dac`:
+Our LAN is unmanaged switches; every device needs a `192.168.1.xxx` address. **All device IPs are in the `Tweezer LAN` spreadsheet** (`G:\Shared drives\Tweezers\Spreadsheets\Tweezer LAN devices.gsheet`). Pick an unused address and record it, with the MAC address (the adapter's factory ID). A lab PC's IP is later set from that sheet by `code\setup\setup.bat -Network` ([PC Setup](PC-Setup)). A new device that runs a Waxx server or client also needs the firewall rules: [Network and Firewall Setup](Network-and-Firewall-Setup).
+
+| Setting | Value |
+|---|---|
+| IP address | `192.168.1.xxx` (unused) |
+| Subnet mask | `255.255.255.0` |
+| Default gateway | leave blank: the lab LAN has no router, and the PC setup script sets none |
+| DNS | leave blank |
+
+**Windows computer or USB-Ethernet adapter**
+
+> 📷 **Screenshot needed:** The "Internet Protocol Version 4 (TCP/IPv4) Properties" dialog with "Use the following IP address" selected and the lab values filled in (an example `192.168.1.xxx`, mask `255.255.255.0`, gateway `192.168.1.0`, DNS blank).
+> Save as `images/adding-hardware-ipv4-properties.png` and replace this box with `![IPv4 Properties dialog set for the lab LAN](images/adding-hardware-ipv4-properties.png)`.
+
+- [ ] Cable the adapter to a switch on the LAN.
+- [ ] **Win + R**, `ncpa.cpl`, OK. Find the adapter (plug and unplug the cable to see which entry reacts).
+- [ ] Right-click > Properties > "Internet Protocol Version 4 (TCP/IPv4)" > Properties.
+- [ ] "Use the following IP address", enter the table values, OK.
+- [ ] `ipconfig /all`: copy the adapter's physical address (MAC) into the spreadsheet.
+
+**Other devices:** find the IP settings in the manual or the device's own menu ("Network Settings", "Ethernet Configuration", ...), enter whichever table values it asks for, record the IP. If a device will not save without a gateway, enter `192.168.1.0` (the value earlier versions of this page gave).
+
+## Ethernet relay board
+
+A [RelayPro 4-channel Ethernet relay](https://relaypros.com/Relay/Device/R410PL_ETHERNET) controls things that must work independent of ARTIQ: the K sources, the ARTIQ crates' power (remote restart) and the magnet inhibit. Channel table, IP and panel: [Ethernet relay control](_Ethernet-Relay-Control).
+
+- **Use it:** the dashboard's **Ethernet Relay** panel, or open the board's IP (`192.168.1.109` for the lab's board) in a browser (default password `admin`), choose **Web-i** at left, click the relay buttons.
+- **From Python:** `waxx.control.ethernet_relay.EthernetRelay` (subclass it in the experiment repo, e.g. `k-exp`).
+- New board or button names: see the reference below.
+
+## If something's wrong
+
+- **New device not reachable:** check IP, mask and spreadsheet for a duplicate address; then `ping 192.168.1.xxx` ([Networking intro](Networking-intro)).
+- **Relay board not listed in NCD tool:** the jumper must be in setup position and you must have picked the PC's `192.168.1.xxx` adapter.
+
+<details>
+<summary><b>Reference: AOM power by analog voltage (VVA / PID)</b></summary>
+
+Most amplifier boxes have a voltage-variable attenuator (VVA) between DDS and amplifier. Keep the DDS amplitude constant and set RF power with a voltage from an ARTIQ DAC channel, either straight to the VVA or as the set point of a PID that stabilizes a photodiode. The DDS object then controls power by voltage, not DDS amplitude, via `dac_ch_vpd`; get the channel from a named channel in `dac_frame` (`test_dac` below stands for the name you gave yours in `dac_id.py`):
 
 ```python
 self._dac_frame: dac_frame
@@ -53,155 +92,43 @@ self.my_dds = self.dds_assign(1,3,
                                 dac_ch_vpd = self._dac_frame.test_dac.ch)
 ```
 
-# Adding a TTL or DAC connection
-
-### TTL
-
-A TTL is for digital control. ARTIQ TTLs go from ~0 V in the off/low state to ~4.4 V in the on/high state. 
-
-TTLs are added in `kexp.config.ttl_id.py` in a class called `ttl_frame`. We assign a specific TTL channel to an attribute of the `ttl_frame` with the methods `assign_ttl_out` and `assign_ttl_in`.
-
-A TTL can be identified as an In or Out TTL by two methods. There is an LED for each set of four TTL channels on an ARTIQ TTL card, which will be lit up green if the set is for output, or red if the set is for input.
-The simplest way to work out which number in ttl_id corresponds with a given actual TTL is just to work down from the top left (eg the top left TTL of the Shuttler crate is the line_trigger input, which is number 40). To find id = 48, go down by 8 (likely to the next column).
-
-**----- incomplete -- finish this later ----**
-
-An object of the `ttl_frame` class is available in the experiment, created as `self.ttl = ttl_frame()` (where `self` is the experiment object) in `kexp.base.devices.prepare_devices`.
-
-# Connecting a new camera
-
-### Basler USB3 cameras
-
-The camera is controlled via an object of the `waxx.control.cameras.basler_usb.BaslerUSB` class. It accepts the camera's serial number as an identifier, so multiple Baslers can be attached to one PC and addressed individually.
-
-### Andor 897 EMCCD
-
-The camera controlled via an object of the `waxx.control.cameras.andor.AndorEMCCD` class. So far it is not set up to accept any sort of identifier for the case where more than one camera is connected to the PC. It will need to be adapted for this case.
-
-### Other cameras
-
-This is more involved -- you'll need to write a wrapper class to interface the camera with our experiment. I'll write a separate page about this at some point.
-
-# New device on the LAN
-
-The Potassium experiment has many devices which are useful to access from a number of different computers. 
-
-<details>
-<summary> How our network is configured </summary>
-
-We use unmanaged network switches in order to connect as many of our devices together as possible via Ethernet on a local area network. Any device plugged in to any port on any of the network switches can see all of the other devices.
-
-All of the devices connected to a LAN have to have IP addresses of the same format in order to talk to each other. Common formats include `192.168.1.xxx` or `10.0.0.xxx`, but there are many others, and various formats are reserved for different types of networks. Since we are just doing a local area network for all our devices, and don't plan to route outside traffic through the network, we really don't care. We use `192.168.1.xxx`.
-</details>
-
-## Existing devices
-
-All of our device IP addresses are listed in the `Tweezer LAN` spreadsheet (hosted on our Google drive at `G:\Shared drives\Tweezers\Spreadsheets\Tweezer LAN devices.gsheet`). This should be maintained so that we can quickly reference which IP is what, and to avoid conflicts.
-
-## Adding a new device to a LAN
-
-The ultimate goal is to make sure that the network adapter for your device is set to have an IP address of the appropriate format (for us, `192.168.1.xxx`), so that other devices on the LAN can talk to it.
-
-### For an ethernet plug (including USB adapter) on a Windows computer
-
-<details>
-<summary> <b>Connecting a new computer or USB-to-ethernet adapter</b> </summary>
-<br>
-
-* Plug in your ethernet cable between the computer's adapter (or USB-to-ethernet adapter) and a network switch on the LAN
-* Press the `Windows + R` keys together to bring up "Run"
-* Enter `ncpa.cpl` and click "Ok" to bring up the network connections menu
-* Find the entry in this list for the adapter you just connected a cable to
-    * A good strategy is to plug/unplug the cable and see which entry responds to the change
-* Right click the adapter and choose "Properties"
-* In the list at the middle of the properties screen, find "Internet Protocol Version 4 (TCP/IPv4)
-    * Click on it to highlight it
-* Just below the list, click the "Properties" button to bring up the IPv4 properties
-* Change the top selection to "Use the following IP address:"
-* Enter the following information:
-    * IP address: `192.168.1.xxx`
-        * `xxx` is a 3-digit number which is not yet taken by another device on the LAN.
-        * Record the address you just used in the Tweezer LAN spreadsheet.
-    * Subnet mask: `255.255.255.0`
-    * Default gateway: `192.168.1.0`
-* The bottom selection will have changed automatically to "Use the following DNS server addresses". Leave all entries here blank.
-* Click "OK". You can now close the Properties dialog.
-* Add the MAC address / physical address for the network adapter to the Tweezer LAN spreadsheet spreadsheet entry for this device.
-    * Open a Terminal.
-    * Run `ipconfig /all`
-    * Find your network adapter in the list -- it should have the IPV4 address that you just chose above.
-    * Identify the physical address, and copy it into the Tweezer LAN spreadsheet.
-
-</details>
-
-### For a device which will be controlled over the LAN
-
-<details>
-<summary> <b>General device setup instructions</b> </summary>
-<br>
-
-For a general device that you've connected to the LAN, you first need to solve the puzzle of how to set its IP. 
-
-Look in the manual, or look in the settings menu of the device itself to see if there is a "Network Settings" or "Ethernet Configuration" or similar menu.
-
-Once you've found the interface, enter whatever subset of the following information that the device asks for:
-* IP address: `192.168.1.xxx`
-    * `xxx` is a 3-digit number which is not yet taken by another device on the LAN.
-    * Record the address you just used in the Tweezer LAN spreadsheet.
-* Subnet mask: `255.255.255.0`
-* Default gateway: `192.168.1.0`
-
-</details>
-
-# Ethernet relay board
-
-We use a [RelayPro 4 channel ethernet relay](https://relaypros.com/Relay/Device/R410PL_ETHERNET) to control things which we want to operate independently of the ARTIQ state (K sources, ARTIQ PSU interrupt for remote restart, ALS beam dump flip mirror).
-
-You will need the NCD config tool, as well as some supporting files. [Download the repo from their GitHub page](https://github.com/ncd-io/NCD5500-Files).
-
-<details>
-<summary> <b>Controlling the Relays</b> </summary>
-
-Navigate to the webpage for the ethernet relay. Choose "Web-i" at left. Now you have buttons to control the relays.
-
-There is also python control class for dealing with the relays in `waxx.control.ethernet_relay.EthernetRelay`. This can be subclassed in the experiment repo (ex: `k-exp`) to add configuration-specific functionality.
+- Amplifier box selector switch: **MAN** passes maximum RF (control ignored); **EXT** takes the control voltage from the front-panel BNC.
+- ⚠️ VVA attenuation is very nonlinear in control voltage. The usual part is the [ZX73-2500+](https://www.minicircuits.com/pdfs/ZX73-2500+.pdf) (discontinued; replacements behave similarly).
 
 </details>
 
 <details>
-<summary> <b>Connecting to a new relay board</b> </summary>
-<br>
+<summary><b>Reference: TTL details</b></summary>
 
-* Move the jumper near the ethernet port to the "setup"/"config" position.
-* Connect the new board's ethernet to the LAN network switch.
-    * The default IP of the relay boards is 192.168.1.88. There is a note in the Tweezer LAN spreadsheet that this IP should remain reserved to avoid conflicts and make setting up new boards easier.
+- The experiment gets TTLs as `self.ttl = ttl_frame()` (created in `kexp.base.devices.prepare_devices`).
+- Input or output: one LED per group of four channels on the card, **green = output, red = input**.
+- Finding a TTL number: count from the top left. The top-left TTL of the Shuttler crate is the `line_trigger` input, number 40; for id 48, go down 8 (likely the next column).
+- 🚧 This section is unfinished.
 
-Now you can connect to the relay board using the NCD software to configure it. To do so:
-* If you haven't already, download [the GitHub repo](https://github.com/ncd-io/NCD5500-Files) for the NCD software
-* Open the directory where you downloaded the repo
-* Open NCD config tool by running `NCDConfigurator.exe`
-* In the upper left, select the IP of the network adapter on your computer that is connected to the LAN -- this is the one with the format `192.168.1.xxx`. 
-* You should see the relay board appear in the list on the left. It will be identified by its MAC address that looks like a bunch of letters and numbers in the format `xx:xx:xx:xx:xx:xx`
-* In the right panel, choose "Use the Follow IP Address"
-* Fill in the network info:
-    * IP address: `192.168.1.xxx`
-        * `xxx` is a 3-digit number which is not yet taken by another device on the LAN.
-        * Record the address you just used in the Tweezer LAN spreadsheet.
-    * Subnet mask: `255.255.255.0`
-    * Default gateway: `192.168.1.0`
-* Click "Apply Settings" at the top-center of the window
-
-Now you should be able connect to the relay board by navigating to its IP in a browser from any computer connected to the LAN. The default password is "admin".
 </details>
 
 <details>
+<summary><b>Reference: Ethernet relay setup (new board, rename buttons)</b></summary>
 
-<summary> <b>Changing button titles on the web interface</b> </summary>
-<br>
-Find or re-download the [NCD5500 github repo](https://github.com/ncd-io/NCD5500-Files). Navigate to the folder "html", and find the file for the relay board you have (by choosing the right number of relays). Open it in VSCode, etc, and Ctrl+F for "get_standard_ui_json". On the lines that follow, the names of the relays are defined (default: 'Relay 1', 'Relay 2', ...). You can change the name of a button on the web interface by changing those strings.
+You need the NCD config tool: download the [NCD5500-Files repo](https://github.com/ncd-io/NCD5500-Files).
 
-To upload your changes to the board, run NCDConfigurator.exe (provided with the GitHub repo), choose the K LAN ethernet interface IP for your PC at the top left, and select your board. Under the "Connection" panel, change the "Work As" option to "3. Web-i". 
+**Connect a new board**
 
-At the top of the window, select "Upload", and choose the html file you just edited. The webpage will be updated when you refresh the page.
+> 📷 **Screenshot needed:** `NCDConfigurator.exe` with the PC's LAN adapter IP selected top left, the new relay board listed by MAC address on the left, and the IP settings panel ("Use the Follow IP Address", **Apply Settings**) on the right.
+> Save as `images/adding-hardware-ncd-configurator.png` and replace this box with `![NCDConfigurator with a new relay board](images/adding-hardware-ncd-configurator.png)`.
+
+- [ ] Move the jumper by the Ethernet port to "setup"/"config".
+- [ ] Plug the board into a LAN switch. Its default IP is `192.168.1.88`, **kept reserved in the spreadsheet** so new boards can be set up.
+- [ ] Run `NCDConfigurator.exe` from the repo folder.
+- [ ] Top left: select your PC's LAN adapter IP (`192.168.1.xxx`).
+- [ ] Select the board in the left list (shown by MAC, `xx:xx:xx:xx:xx:xx`).
+- [ ] Right panel: "Use the Follow IP Address", enter the LAN table values (unused IP), click **Apply Settings** (top centre).
+- [ ] Check it loads in a browser at the new IP; record the IP in the spreadsheet.
+
+**Rename the web buttons**
+
+- [ ] In the repo's `html` folder open the file for your relay count; search `get_standard_ui_json` and edit the names below it (default `'Relay 1'`, ...).
+- [ ] In `NCDConfigurator.exe` select your LAN adapter IP and the board; in the "Connection" panel set "Work As" to "3. Web-i".
+- [ ] Click **Upload** (top) and choose the edited html file. Refresh the web page.
 
 </details>

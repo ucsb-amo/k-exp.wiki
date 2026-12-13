@@ -1,13 +1,26 @@
-Welcome to the k-exp wiki!
+Welcome to the k-exp wiki: how to run the K machine (the potassium quantum-gas experiment) and write ARTIQ experiments with our code. ARTIQ is the real-time control system that drives the hardware.
 
-This is intended to be a guide for writing ARTIQ experiments using our code suite, as well as for keeping in line with the design intent when writing new extensions, device classes, etc.
+**New here?** Read the "Start Here" pages in the sidebar, in this order:
 
-If you are just starting out, start with the pages in the sidebar under "Start Here".
+1. [PC Setup](PC-Setup): set up a computer for the K code.
+2. [Starting up the experiment](Starting-up-the-experiment): what to launch when you sit down at the control PC.
+3. [Standard terminology](Standard-terminology): the lab words used everywhere.
+4. [Quick start: anatomy of an experiment](Quick-Start---anatomy-of-an-experiment): write and run your first experiment.
+5. [Saving and loading data](Saving-and-loading-data): get your run's data into a notebook.
 
-The code is split across three layers — `kexp` (our potassium-specific config and experiments), `waxx` (the ARTIQ experiment layer), and `waxa` (the analysis/data layer). If you're ever unsure where something lives, read [Code architecture: kexp / waxa / waxx](Code-architecture---kexp-waxa-waxx) — it has a where-does-X-live table.
+After a power cut: [Power outage recovery](Power-outage-recovery). Network or firewall trouble: [Setup & Networking](Network-and-Firewall-Setup) in the sidebar.
 
-**Since 2026-10-09:** `ar` submits to the run queue in the monitor server -
-see [Run queue (kq) and the monitor server](Run-queue-(kq)-and-the-monitor-server) (the old direct
-path is `ar_direct`). Calibration experiments can declare what they calibrate and have the result
-checked, recorded and written back - see
-[Calibration write-back (waxx.calibration)](Calibration-write-back-(waxx.calibration)).
+## Where code lives
+
+| Layer | What it holds |
+|---|---|
+| `kexp` | Potassium-specific config and experiments |
+| `waxx` | The ARTIQ experiment layer (devices, scan loop, base class) |
+| `waxa` | Analysis and data (loading runs, fitting, data browser) |
+
+Not sure where something is? See [Code architecture: kexp / waxa / waxx](Code-architecture---kexp-waxa-waxx).
+
+## Things that changed
+
+- **2026-10-09:** `ar` submits to the run queue in the monitor server. The old direct path is `ar_direct`. See [Run queue (kq) and the monitor server](Run-queue-(kq)-and-the-monitor-server).
+- Calibration experiments can declare what they calibrate and have the result checked, recorded and written back. See [Calibration write-back](Calibration-write-back-(waxx.calibration)).

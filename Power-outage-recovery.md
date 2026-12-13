@@ -13,8 +13,8 @@ Most things survive an outage. **Every time:** reset the interlock and clear `PF
 - [ ] **Core supplies (Keysight):** clear `PF` from the GUI buttons, then click again to turn the outputs on (the buttons show `OFF`)
   - `CXN_ERR` on the buttons means the supplies must be power cycled by hand in the core.
 - [ ] **2D MOT coil supply:** output on
-- [ ] **Earth shim supplies:** outputs on
-  - ⚠️ The Gwinstek and the Thorlabs ones turn themselves off.
+- [ ] **Earth shim supplies** (x shim: RXLightwave; z shim: GWinstek): outputs on
+  - ⚠️ The GWinstek and the RXLightwave ones turn themselves off.
 
 ## 3. Vacuum & sources
 - [ ] **Ion pumps:** both on ("SIP Power" program on kong)

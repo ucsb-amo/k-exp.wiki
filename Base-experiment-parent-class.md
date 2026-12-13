@@ -1,119 +1,101 @@
-The `Base` class, via its own methods and those it inherits from the other classes in `kexp.base` (plus `Expt` from `waxx`), defines a standard set of device variables (DDS, TTL, DAC) and array names that should be used in an experiment. 
+# Base experiment parent class
 
-The source code for `Base()` can be seen [here](https://github.com/ucsb-amo/k-exp/blob/main/kexp/base/base.py).
-
-### Setting up an experiment
-To gain access to the standardized variables and methods of the `Base` class, you should always run the initialization of the `Base` class in `prepare()`:
+`Base` gives every experiment its standard devices, parameters and methods. **Call `Base.__init__(self, ...)` first in `prepare()`.** Source: [kexp/base/base.py](https://github.com/ucsb-amo/k-exp/blob/main/kexp/base/base.py).
 
 ```python
 from artiq.experiment import *
+from kexp import Base
 
 class MyExperiment(EnvExperiment, Base):
     def prepare(self):
         Base.__init__(self)
 ```
 
-# Attributes quick-reference
+## 1. Attributes `Base` creates
 
-For various reasons (avoiding errors during code duplication, standardizing analysis code, oddities of how the ARTIQ compiler works), initializing the `Base` class creates a bunch of attributes of the experiment corresponding to commonly used parameters and devices.
+| Attribute | What it is |
+|---|---|
+| `params` (short: `p`) | `ExptParams` object ([source](https://github.com/ucsb-amo/k-exp/blob/main/kexp/config/expt_params.py)). Frequently used variables are defined in the source; add others on the fly as attributes in your experiment. Any scanned variable must be an attribute of `params` |
+| `camera_params` | Like `ExptParams`, but for the camera. Assigned by `kexp.base.cameras.Cameras.choose_camera` from `kexp.config.camera_id` |
+| `camera` | `BaslerUSB` or `AndorEMCCD` instance |
+| `dds`, `dac`, `ttl`, `shuttler` | The device frames (DDS = RF source channels, DAC = analog outputs, TTL = digital lines) |
 
-## From `Base` (and its parents)
-* `params`: an `ExptParams` object (`kexp.config.expt_params` - [source](https://github.com/ucsb-amo/k-exp/blob/main/kexp/config/expt_params.py)).
-    * Variables which are used (nearly) every run are defined in the source file. 
-    * Other variables can be assigned on-the-fly as attributes of `params` in your experiment file.
-    * We also define `p` as a shorthand key for this attribute, since we reference it so often.
-    * Any scanned variable should be an attribute of `params`.
-* `camera_params`: like `ExptParams`, but just pertaining to the camera.
-    * There is switching logic in `kexp.base.cameras.Cameras.choose_camera` to assign `camera_params` to the correct `CameraParams` object (defined in `kexp.config.camera_id`).
-* `camera`: an instance of the camera object, either `BaslerUSB` or `AndorEMCCD`.
-* `dds`: the dds frame
-* `dac`: the dac frame
-* `ttl`: the ttl frame
-* `shuttler`: the shuttler frame
+**Composite devices** (several ARTIQ devices grouped into one object):
 
-### Composite devices
-* `tweezer`: an object for organizing all the artiq devices that together control the tweezers. Also provides useful methods for simplifying tweezer operation.
-* `lightsheet`: ditto of `tweezer`, except controls the lightsheet.
-* `inner_coil`: controls the inner coil, including the H-bridge.
-* `outer_coil`: controls the outer coil.
-* `rf`: controls (for now) just the Urukul that gets frequency doubled to feed our big RF amp to the antenna.
-    * This will get more complicated if we add more antennas, etc.
-* `raman`, `raman_nf`: `RamanBeamPair` objects grouping the Raman beam AOMs (including the fast-frequency-update machinery — see the [Fast DDS page](https://github.com/ucsb-amo/k-exp/wiki/Fast-DDS-freuqency-updates-%E2%80%90%E2%80%90-pre%E2%80%90staged-register-writes)).
+| Attribute | What it controls |
+|---|---|
+| `tweezer` | All devices that drive the tweezers, plus helper methods |
+| `lightsheet` | Same, for the light sheet |
+| `inner_coil` | Inner coil, including the H-bridge |
+| `outer_coil` | Outer coil |
+| `rf` | For now just the Urukul (DDS card) that is frequency-doubled to feed the big RF amp to the antenna |
+| `raman` | `RamanBeamsPID` (the two Raman beam AOMs with power-PID control) |
+| `raman_nf` | `RamanBeamPair` (Raman beam AOMs with fast frequency updates, [Fast DDS page](Fast-DDS-freuqency-updates-‐‐-pre‐staged-register-writes)) |
 
-## Base parent classes
-`Base` inherits from a stack of parent classes. The full definition is:
+## 2. Parent classes
 
 ```python
 # kexp/base/base.py
 class Base(Expt, Devices, Cooling, Image, Cameras, Control, Clients):
-    ...
 ```
 
-`Expt` comes from **`waxx`** (`waxx.base.expt`); the other six live directly in **`kexp.base`** (there is no `kexp.base.sub` anymore — that was the old layout). Each parent class is where we define variables and functions reused in (nearly) every experiment.
+| Class | Where | Provides |
+|---|---|---|
+| `Expt` | `waxx.base.expt` | Scanning (`xvar`, `scan`, `finish_prepare`), parameter transfer to the kernel, data handling, `end()` ([Scan loop](Scan-loop-and-parameter-scanning)) |
+| `Devices` | `kexp.base` | Builds the `dds`/`dac`/`ttl`/`shuttler` frames and composite devices; gets the drivers. `dds_frame` (`kexp.config.dds_id`) assigns DDS variable names itself |
+| `Cooling` | `kexp.base` | `mot`, `gm`, `release`, `load_2D_mot`, ...: magnets and groups of AOMs, each taking a time argument |
+| `Image` | `kexp.base` | Camera triggers with the right pretrigger, imaging light pulses (`abs_image`, `dispersive_image`, `light_image`, `dark_image`, ...) |
+| `Cameras` | `kexp.base` | `choose_camera`: picks `CameraParams` and the camera trigger TTL from `camera_select` |
+| `Control` | `kexp.base` | Potassium-specific routines: `reset_coils`, `read_magnetometer`, `prep_raman`, `tof_apd_abs_image`, ... |
+| `Clients` | `kexp.base` | Network clients: liveOD (camera frames and data saving) and magnetometer/monitor |
 
-### Parent class: `Expt` (from `waxx`)
-The generic experiment backbone, shared across all `waxx`-based experiments (not just potassium). This is where scanning (`xvar`, `scan`, `finish_prepare`), parameter transfer to the kernel, data handling, and the `end()`/analysis plumbing come from. See the [scan-loop page](https://github.com/ucsb-amo/k-exp/wiki/Scan-loop-and-parameter-scanning).
+- ⚠️ `Clients` raises `RuntimeError: [LiveOD] Could not connect to LiveOD server` from `Base.__init__` when `setup_camera` is on and no liveOD server is listening. Start liveOD first, or pass `suppress_live_od=True, setup_camera=False`.
+- There is also a `Feedback` mixin in `kexp.base` for feedback experiments. It is not part of the standard `Base`.
+- The old `kexp.base.sub` layout no longer exists.
 
-### Parent class: `Devices`
-This is where we assign devices to variables and get their drivers (building the `dds`/`dac`/`ttl`/`shuttler` frames and the composite devices below). Some devices have wrapper classes which extend their functionality and handle the variable-name assignment themselves — this is the case for DDS channels, handled by the `dds_frame` class in `kexp.config.dds_id`.
+## 3. `Base.__init__` arguments
 
-### Parent class: `Cooling`
-This provides a set of commonly used functions for making a MOT and other operations relating to cooling light, including switching the magnets on/off and switching on/off groups of AOMs. (These are the `mot`, `gm`, `release`, `load_2D_mot`, etc. methods — each takes a time argument.)
-
-### Parent class: `Image`
-Provides functions to trigger an image from the camera with the appropriate pretrigger, or pulse the imaging light (`abs_image`, `flash_repump`, etc.).
-
-### Parent class: `Cameras`
-Handles camera selection and configuration — the `choose_camera` logic that picks the right `CameraParams` and camera-trigger TTL based on the `camera_select` you pass to `Base.__init__`.
-
-### Parent class: `Control`
-Wires up the potassium-specific composite devices (tweezer, lightsheet, coils, RF, Raman) — the machine-specific control layer.
-
-### Parent class: `Clients`
-Sets up the network clients the experiment talks to: the `liveOD` client (camera acquisition + data saving) and the magnetometer/monitor clients. This is the layer that raises the "start the liveOD server first" `RuntimeError` if `save_data=True` and nothing is listening.
-
-> There is also a `Feedback` mixin defined in `kexp.base`, used by feedback experiments; it is not part of the standard `Base` MRO above.
-
-## `Base.__init__` arguments
-The most commonly used keyword arguments (see [source](https://github.com/ucsb-amo/k-exp/blob/main/kexp/base/base.py) for the full list):
+Most-used arguments (full list in the source):
 
 ```python
 Base.__init__(self,
-    setup_camera=True,                 # acquire with the chosen detector (see below)
+    setup_camera=True,                 # acquire with the chosen detector
     save_data=True,                    # preallocate + save the data file (needs liveOD server)
-    imaging_type=img_types.ABSORPTION, # exposure/beam defaults + images-per-shot
+    imaging_type=img_types.ABSORPTION, # exposure/beam defaults + images per shot
     camera_select=cameras.xy_basler,   # which detector (also sets the trigger TTL)
-    override_apd_stage=None,           # force the PDXC pickoff: True in, False out
+    override_apd_stage=None,           # force the PDXC pickoff stage: True in, False out
     suppress_live_od=False,            # no liveOD: no camera frames, no saving
     save_on_underflow=False)           # keep data even if an RTIO underflow occurs
 ```
 
-### Choosing a detector: `camera_select` and `setup_camera`
+Other arguments (defaults in the `Base.__init__` signature):
 
-`camera_select` picks the detector and `setup_camera` says whether to acquire with it. The APD
-pickoff stage follows from the two:
+| Argument | Default | Effect |
+|---|---|---|
+| `warmup_shots` | `0` | Full-sequence warm-up shots before the scan, with no camera and no data. A run's first shot is about 25% low in atom number without them (runs 78510-78570); `warmup_shots=2` fixes it. Stored as `p.N_warmup_shots` |
+| `diagnostic_images` | `True` | Reference images of the cooling sequence, sent to liveOD every shot; off when `suppress_live_od=True` ([Diagnostic images](Diagnostic-images-and-auxiliary-camera-streams)) |
+| `fast_coil_reset` | `True` | `reset_coils` skips the ramps of a coil that is already off after a normal shot |
+| `read_magnetometer_per_shot` | `True` | Read \|B\| at the start of each shot into `data.b`; `False` stores 0. |
+| `mot_preload` | `True` | Switch the MOT on at the end of each shot so it loads through the gap to the next `mot()`; the field read then moves to the end of the shot and `data.b` is about 4x noisier and not comparable with a shot-start read |
+| `verbosity` | `None` | Console output level; beats the `WAX_VERBOSITY` environment variable |
+| `expt_params`, `data_vault` | `None` | Supply your own `ExptParams` or `DataVault` instead of the defaults |
+| `absorption_image` | `None` | Deprecated (prints a warning); use `imaging_type` |
 
-| `camera_select` | `setup_camera` | acquisition | pickoff stage |
+<details>
+<summary><b>Reference: choosing a detector (`camera_select` and `setup_camera`)</b></summary>
+
+### Choosing a detector
+
+| `camera_select` | `setup_camera` | Acquisition | APD pickoff stage |
 |---|---|---|---|
 | a real camera | `True` | liveOD grabs frames | out (camera clear) |
 | `cameras.apd` | `True` | your kernel reads the APD; no liveOD frames | in |
 | either | `False` | nothing | left where it is |
 
-`cameras.apd` is the APD sharing the Andor's optical port — an `APDParams(AndorParams)`, taking the
-same parameters as the Andor with its own values in `kexp.config.camera_id`. It carries
-`optical_path_key = "andor"`, which is what routes it to the Andor's imaging shutter and SLM phase
-mask. Internally `self.setup_camera` still means "liveOD grabs frames", so it is `False` for an APD
-run even though you passed `setup_camera=True`.
+- `cameras.apd` is the APD sharing the Andor's optical port: an `APDParams(AndorParams)` with its own values in `kexp.config.camera_id`. Its `optical_path_key = "andor"` routes it to the Andor's imaging shutter and SLM phase mask.
+- Internally `self.setup_camera` means "liveOD grabs frames", so it is `False` for an APD run even though you passed `True`.
+- `imaging_type` is independent of the detector and defaults to `ABSORPTION` for all of them, including the APD. Pass `img_types.DISPERSIVE` when you want it.
+- `suppress_live_od=True` turns off liveOD (frames and saving) but not the APD, which never goes through liveOD.
+- `override_apd_stage=True` is for experiments that take camera frames *and* read the APD in the same run (e.g. `Image.abs_image_and_apd()`). Leave it `None` otherwise.
 
-`imaging_type` is independent of all this: absorption vs dispersive is a property of the
-measurement, not the detector, so it defaults to `ABSORPTION` for every camera — the APD
-included — and you pass `img_types.DISPERSIVE` when you want it.
-
-`suppress_live_od=True` turns off liveOD — camera frames and saving — but not the APD, which never
-goes through liveOD.
-
-**`override_apd_stage`** forces the stage for the one case `camera_select` cannot express: an
-experiment that takes camera frames *and* reads the APD in the same run (e.g.
-`Image.abs_image_and_apd()`). Those experiments pass `override_apd_stage=True`; leave it at `None`
-otherwise.
-
+</details>

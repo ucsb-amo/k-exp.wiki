@@ -1,38 +1,89 @@
-We use a [RelayPro 4 channel ethernet relay](https://relaypros.com/Relay/Device/R410PL_ETHERNET) to control things which we want to operate independently of the ARTIQ state (K sources, ARTIQ PSU interrupt for remote restart, ALS beam dump flip mirror).
+# Ethernet relay control
 
-You will need the NCD config tool, as well as some supporting files. [Download the repo from their GitHub page](https://github.com/ncd-io/NCD5500-Files).
+A [RelayPro 4-channel ethernet relay](https://relaypros.com/Relay/Device/R410PL_ETHERNET) switches things that must work independently of ARTIQ: the K sources, the ARTIQ crates' power (remote restart), and the magnet inhibit. **Only the interlock server may talk to the board directly; everything else goes through it.**
 
-## Controlling the Relays
-Navigate to the webpage for the ethernet relay. Choose "Web-i" at left. Now you have buttons to control the relays.
+The board is at **192.168.1.109**, TCP port **2101** (`ETHERNET_RELAY_IP`, `ETHERNET_RELAY_PORT` in `kexp/config/ip.py`). Its four channels (relay energised means):
 
-You can also drive the relays from Python: `from kexp import EthernetRelay` exposes named methods like `source_on`/`source_off`, `read_source_status`, `read_relay_status`, `kill_magnets`/`enable_magnets`, `restart_artiq`, `toggle_artiq_main_power`, and `artiq_satellites_on`/`off`. From a terminal: `python -m kexp.control.ethernet_relay status | source on|off | magnets on|off | artiq-restart all|main|satellites`.
+| Channel | Energised = | Python name |
+|---|---|---|
+| 1 | ARTIQ **main** crate power **cut** | `artiq_main_on` / `artiq_main_off`, `toggle_artiq_main_power` |
+| 2 | magnets **enabled** (the magnet inhibit; de-energised = magnets killed) | `enable_magnets`, `kill_magnets` |
+| 3 | K sources **on** | `source_on`, `source_off` |
+| 4 | ARTIQ **satellite** crates power **cut** | `artiq_satellites_on` / `_off`, `toggle_artiq_satellites_power` |
 
-### One user at a time: the interlock server owns the relay (since 2026-11-17)
+For setup you need the NCD config tool and support files: [NCD5500-Files repo](https://github.com/ncd-io/NCD5500-Files).
 
-The board accepts **one TCP connection at a time**. When every dashboard's relay panel, the interlock server and scripts each opened their own connection (a new one every few seconds), the board refused the overlaps all day and, several times in 2026-11, stopped answering port 2101 until it was power cycled.
+## 1. Controlling the relays
 
-Now the **interlock server is the board's only user**. `EthernetRelay` is a client of the interlock server (same methods as before); so are the Ethernet Relay panels and remote control. The interlock server reads all four relays every 5 s; panels show that reading.
+**Dashboard:** the **Ethernet Relay** panel shows:
+- **Source Control:** the source status (green **ON** as in the picture) and a **Turn Source OFF** / **Turn Source ON** button (acts at once, no question).
+- **Magnet Enable Status:** a button that shows the state. Grey **ON** = magnets enabled; red **INH - Reset?** = magnets inhibited (killed). ⚠️ Clicking it toggles the state, with no question: clicking grey **ON** kills the magnets. Enabling again goes through the interlock's checks (section 2).
+- **ARTIQ Control:** **Restart ARTIQ** power-cycles both crate groups (satellites first); **Satellites** and **Main** restart just those; the gear opens the restart timing settings. Each asks "Are you sure" first; a restart interrupts any running experiment.
+- **Refresh Status** re-reads the relays.
 
-- Enabling the magnets from anywhere goes through the interlock's checks (refused while tripped, before PLC data, while the relay is not answering).
-- ARTIQ restarts run as a job on the interlock server; one that is interrupted restores the crates' power.
-- With no interlock server running, `kill_magnets()` and `source_off()` still go to the board directly (switching off is always safe); everything else raises.
-- Do not open the board directly (`EthernetRelayDirect`, raw sockets, `relay_talk`-style notebooks) while the interlock server runs: that is a second user again. The Web-i page (port 80) and the NCD config tool are for setup; stop the interlock server first if the config tool needs the board.
+![Ethernet Relay panel in the Server Dashboard: Source Control, Magnet Enable Status, ARTIQ Control, Refresh Status](images/ethernet-relay-dashboard-panel.png)
 
-## Connecting to a new relay board
-Move the jumper near the ethernet port to the "setup"/"config" position. Connect the board to an ethernet port on your computer. Go to adapter options (Win + R, run ncpa.cpl), right click the adapter it is connected to, and choose "Properties". Find "Internet Protocol Version 4 (TCP/IPv4)", select it, and click the Properties button.
+**Web page (setup and emergencies):** open the relay's IP in a browser, choose **Web-i** at left, use the buttons. Default password `admin`.
 
-The default IP of the relay boards is 192.168.1.88. You need to change the static IP of the network adapter that the board is connected to so that it is on the same subnet (192.168.1.xx). Choose a number on that subnet and put it in for the IP address. Subnet mask is 255.255.255.0, and default gateway is 192.168.1.0.
+> 📷 **Screenshot needed:** the relay board's Web-i page in a browser, showing the four relay buttons with their custom names.
+> Save as `images/ethernet-relay-web-i.png` and replace this box with `![Relay board Web-i page](images/ethernet-relay-web-i.png)`.
 
-Note: this is the same subnet that we use for the K LAN, and things might get confusing due to address conflicts. If the computer you are on is connected to the K LAN, temporarily disable the network adapter that connects to the K ethernet switch. Remember to re-enable it after you are done.
+**Python:**
 
-Now you can connect to the relay board using the NCD config tool. In the upper right select the IP of the network adapter the board is connected to (the one you just chose). You should see the relay board appear in the list on the left. On the right panel, choose "Use the Follow IP Address." Put in whatever you want the IP address to be on the K LAN, of the form 192.168.1.xx. Make sure it does not conflict with existing addresses on the LAN by consulting the spreadsheet (Tweezer Gdrive, "Spreadsheets" folder). Same subnet mask and default gateway as before. You can leave DNS server blank.
+```python
+from kexp import EthernetRelay
+EthernetRelay().source_off()
+```
 
-Now you can connect to the relay board by navigating to its IP in a browser from a computer connected to the K LAN. The default password is "admin".
+Methods: `source_on` / `source_off`, `read_source_status`, `read_relay_status`, `read_magnet_status`, `kill_magnets` / `enable_magnets`, `restart_artiq`, `toggle_artiq_main_power`, `artiq_satellites_on` / `off`.
 
-## Changing button titles on the web interface
+**Terminal:**
 
-Find or re-download the [NCD5500 github repo](https://github.com/ncd-io/NCD5500-Files). Navigate to the folder "html", and find the file for the relay board you have (by choosing the right number of relays). Open it in VSCode, etc, and Ctrl+F for "get_standard_ui_json". On the lines that follow, the names of the relays are defined (default: 'Relay 1', 'Relay 2', ...). You can change the name of a button on the web interface by changing those strings.
+```
+python -m kexp.control.ethernet_relay status
+python -m kexp.control.ethernet_relay source on|off
+python -m kexp.control.ethernet_relay magnets on|off
+python -m kexp.control.ethernet_relay artiq-restart all|main|satellites
+```
 
-To upload your changes to the board, run NCDConfigurator.exe (provided with the GitHub repo), choose the K LAN ethernet interface IP for your PC at the top left, and select your board. Under the "Connection" panel, change the "Work As" option to "3. Web-i". 
+`artiq-restart` cuts the crate power for 3 s (`--t-wait`); `all` does the satellites first and the main crate 5 s later (`--t-between`).
 
-At the top of the window, select "Upload", and choose the html file you just edited. The webpage will be updated when you refresh the page.
+## 2. One user at a time (since 2026-11-17)
+
+The board accepts **one TCP connection at a time**. When every panel, script and the interlock server opened their own, the board refused overlaps all day and several times in 2026-11 stopped answering port 2101 until power cycled.
+
+Now the **interlock server is the only user**. `EthernetRelay`, the dashboard panels and remote control are all its clients. It reads all four relays every 5 s; panels show that reading.
+
+- Enabling the magnets goes through the interlock's checks. It is refused while tripped, before PLC data arrives, or while the relay is not answering.
+- ARTIQ restarts run as a job on the interlock server; an interrupted one restores the crates' power.
+- With no interlock server running, `kill_magnets()` and `source_off()` still go straight to the board (switching off is always safe). Everything else raises.
+- ⚠️ Do not open the board directly (`EthernetRelayDirect`, raw sockets, `relay_talk`-style notebooks) while the interlock server runs. That is a second user.
+- The Web-i page (port 80) and the NCD config tool are for setup. Stop the interlock server first if the config tool needs the board.
+
+<details>
+<summary><b>Reference: connecting a new relay board, renaming the web-page buttons</b></summary>
+
+### Connecting a new relay board
+
+- [ ] Move the jumper near the ethernet port to **setup/config**. Plug the board into your computer's ethernet port.
+- [ ] Set your adapter's static IP on the board's subnet: Win+R, `ncpa.cpl`, right-click the adapter, Properties, IPv4, Properties. Board default is **192.168.1.88**; pick another 192.168.1.xx for the PC, mask 255.255.255.0, gateway 192.168.1.0.
+  - ⚠️ This is the K LAN subnet, so addresses can conflict. If the PC is on the K LAN, temporarily disable the adapter that goes to the K switch, and re-enable it afterwards.
+- [ ] Open the NCD config tool. Top right: pick the IP of the adapter you just set. The board appears in the list on the left.
+- [ ] Right panel: **Use the Follow IP Address**. Enter the K LAN address you want (192.168.1.xx), same mask and gateway, DNS blank. Check it does not conflict using the spreadsheet (Tweezer Gdrive, "Spreadsheets" folder).
+- [ ] From a K LAN computer, browse to that IP. Default password: `admin`.
+- [ ] If the address changed from 192.168.1.109, update `ETHERNET_RELAY_IP` in `kexp/config/ip.py` and restart the interlock server.
+
+### Changing button titles on the web page
+
+- [ ] Get the [NCD5500-Files repo](https://github.com/ncd-io/NCD5500-Files). In its `html` folder open the file for your relay count.
+- [ ] Search for `get_standard_ui_json`. The lines after it define the names (default `'Relay 1'`, `'Relay 2'`, ...). Edit the strings.
+- [ ] Run `NCDConfigurator.exe` (in the repo). Choose your PC's K LAN IP at top left and select the board.
+- [ ] In the **Connection** panel set **Work As** to **3. Web-i**.
+- [ ] At the top choose **Upload** and select the edited html file. Refresh the page.
+
+</details>
+
+## If something's wrong
+
+- **`EthernetRelay` raises `RelayServerUnavailable`, or the panel cannot read the relays:** the interlock server is not running. Start it in the Server Dashboard (Running Servers panel); `kill_magnets()` and `source_off()` still work without it.
+- **Board stops answering on port 2101:** something else holds a connection (a notebook, the NCD tool). Close it; if the board is still dead, power cycle it.
