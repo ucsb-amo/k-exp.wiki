@@ -26,8 +26,6 @@ Most things survive an outage. **Every time:** reset the interlock and clear `PF
 - [ ] **TAs:** OK
 - [ ] **DBRs:** locked
 - [ ] **Raman DBR offset lock:** working
-- [ ] **Rydberg ECDLs:** on
-- [ ] **Rydberg 980 TA:** OK
 
 ## 5. RF & AWGs
 - [ ] **Tweezer painting AWG (Keysight):** on, with the right waveform (check the scope on the control desk)
@@ -36,7 +34,18 @@ Most things survive an outage. **Every time:** reset the interlock and clear `PF
 - [ ] **Tweezer Spectrum AWG:** might need a restart. Check that the **Tweezer AWG** pill under Connected devices in Device Control turns green.
 - [ ] **SLM computer:** restart the SLM server on the SLM PC. Check that it prints `LUT Loaded Successfully.`
   - ⚠️ Start it while viewing the SLM PC through VNC or AnyDesk, not Remote Desktop, or it can't find the SLM ([Demons](Demons#slm-ignores-every-pattern-when-its-server-is-started-over-remote-desktop)).
-- [ ] **RF sources still driving:** check these in case wall or PC power dropped, especially the ones without remote control
+
+## 6. Rydberg (Ry)
+- [ ] **Rydberg ECDLs:** on
+- [ ] **Rydberg 980 TA:** OK
+- [ ] **Spec cell heater supply:** on, in CV mode, amps range selector on "high" (values in [Ry settings](#ry-settings) below)
+- [ ] **Ry EIT Siglents:** check the settings came back. Both are set to power on with "Last" settings, so they should restore themselves after an outage. If not, load the settings saved on each Siglent:
+  - Siglent 1: "EIT 980 Lock-in"
+  - Siglent 2: "EIT 405 Lock-in"
+  - To load: press **Store/Recall**, select the file, then press **Recall**.
+  - Check the outputs against [Ry settings](#ry-settings) below.
+- [ ] **Ry RF Consultants:** check them against [Ry settings](#ry-settings) below
+- [ ] **Ry RF sources still driving:** check these in case wall or PC power dropped, especially the ones without remote control
   - Ry 980 switch AO
   - Ry 980 fiber EO (remote via beacon)
   - Ry 405 fiber EO (remote via beacon)
@@ -53,6 +62,15 @@ Most things survive an outage. **Every time:** reset the interlock and clear `PF
 | Light-sheet Siglent | 80 MHz, 2 Vpp, 50 Ω load |
 | Painting RF driver (Berkeley Nucleonics Corporation (BNC) RF generator, Model 835-4, 192.168.1.123) | 70 MHz CW; −1.03 dBm; RF on; MOD on; FM, external source, AC coupling, sensitivity 2,887,500 Hz/V (2026-12-20) |
 | Painting AWG (Keysight 33512B, 192.168.1.122) | CH1 arbitrary waveform `ZTRAJ` (2142 points at 149.94 MSa/s = 70 kHz), 1 Vpp, offset 0, output load High Z, AM on, external source, 100 % depth, burst off, CH1 output on (2026-12-20) |
+
+### Ry settings
+
+| Device | Setting |
+|---|---|
+| 980 EIT Siglent (Siglent 1, "EIT 980 Lock-in") | CH1: 4 kHz square, amplitude 2.5 V, offset +2.5 V (0–5 V) |
+| 405 EIT Siglent (Siglent 2, "EIT 405 Lock-in") | CH1 and CH2: 20–30 kHz square, amplitude 2.5 V, offset +2.5 V (0–5 V) |
+| RF Consultant SN0976: 980 Ry phase noise AO (also the EIT chopper) | 70 MHz, −9 dBm |
+| Spec cell heater supply | CV, 24.5 V, 0.69 A, amps range selector "high" |
 
 ## Painting RF driver (BNC Model 835)
 
