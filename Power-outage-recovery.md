@@ -76,7 +76,7 @@ Most things survive an outage. **Every time:** reset the interlock and clear `PF
 
 The BNC drives the painting AOD (the acousto-optic deflector that paints the tweezer) through an LA10-1-525-40 RF amplifier, with a 10 dB attenuator between the two to protect the amplifier. The Keysight AWG's painting waveform goes into the BNC's FM input.
 
-![Painting RF chain: ARTIQ Zotino DAC to Keysight 33500B (painting waveform) to the BNC Model 835 (75 MHz carrier + FM) to the LA10-1-525-40-A1 amplifier and the AOD](images/painting-rf-chain.png)
+![Painting RF chain: ARTIQ Zotino DAC to Keysight 33500B (painting waveform) to the BNC Model 835 (70 MHz carrier + FM) to the LA10-1-525-40-A1 amplifier and the AOD](images/painting-rf-chain.png)
 
 Settings as of 2026-12-20, read from BNC's Signal Source GUI (version 2.148) on the control PC. **Do not raise the amplitude above this value** (user, 2026-12-20).
 
@@ -89,12 +89,7 @@ Settings as of 2026-12-20, read from BNC's Signal Source GUI (version 2.148) on 
 
 With the Keysight at 1 Vpp, full painting is ±0.5 V into the FM input, so ±1.44 MHz of deviation if that input is high impedance (not checked).
 
-If the tweezer power has to be re-optimized (for example after a hardware change), the old procedure was:
-  1. Turn the tweezer on from the GUI.
-  2. Put a power meter in the tweezer beam.
-  3. Adjust the BNC amplitude for maximum power on the meter.
-  4. Write the amplitude you used (dBm) into the table above and into `k-exp/kexp/control/misc/painting_rf.py`.
-  - ⚠️ **Never above about +1.4 dBm** at the BNC. The AOD takes at most 2.2 W, which is about −8.6 dBm into the amplifier (typical gain), so +1.4 dBm with the 10 dB attenuator in place. Without the attenuator the limit is about −8.6 dBm.
+⚠️ **Hard limit: never above about +1.4 dBm** at the BNC (the AOD takes at most 2.2 W; that is with the 10 dB attenuator in place, about −8.6 dBm without it).
 
 ## If something's wrong
 
