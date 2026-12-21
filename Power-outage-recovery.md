@@ -67,7 +67,7 @@ Settings as of 2026-12-20, read from BNC's Signal Source GUI (version 2.148) on 
 - [ ] **RF on**, **MOD on**.
 - [ ] **Modulation tab → FM:** source **External**, coupling **AC**, sensitivity **2,887,500 Hz/V**. (The internal-modulation fields, sine at 400 Hz, are not used with an external source.)
 - [ ] **Attenuator:** check the 10 dB attenuator is still on the amplifier's input. It sets the maximum below.
-- [ ] **Check from the control PC:** `python -m kexp.config.painting_rf` compares both painting instruments with the recorded values. It only reads them. The BNC answers only when its Signal Source GUI is closed: the GUI holds the instrument's remote links.
+- [ ] **Check from the control PC:** `python -m kexp.control.misc.painting_rf` compares both painting instruments with the recorded values. It only reads them. The BNC answers only when its Signal Source GUI is closed: the GUI holds the instrument's remote links.
 
 With the Keysight at 1 Vpp, full painting is ±0.5 V into the FM input, so ±1.44 MHz of deviation if that input is high impedance (not checked).
 
@@ -75,12 +75,12 @@ If the tweezer power has to be re-optimized (for example after a hardware change
   1. Turn the tweezer on from the GUI.
   2. Put a power meter in the tweezer beam.
   3. Adjust the BNC amplitude for maximum power on the meter.
-  4. Write the amplitude you used (dBm) into the table above and into `k-exp/kexp/config/painting_rf.py`.
+  4. Write the amplitude you used (dBm) into the table above and into `k-exp/kexp/control/misc/painting_rf.py`.
   - ⚠️ **Never above about +1.4 dBm** at the BNC. The AOD takes at most 2.2 W, which is about −8.6 dBm into the amplifier (typical gain), so +1.4 dBm with the 10 dB attenuator in place. Without the attenuator the limit is about −8.6 dBm.
 
 ## If something's wrong
 
-- **Painting waveform lost:** run `k-jam\mbl\keysight_tweezer_paint_33500b.py` to re-upload it (70 kHz, 1 Vpp, High Z; it also sets external AM at 100 %; the AM null is near −4.99 V on the painting DAC). It does not set burst mode: the waveform plays continuously. Check the result with `python -m kexp.config.painting_rf`. Notes: [switch to Keysight (2026-08-10)](https://docs.google.com/document/d/11tzbmMhPQ-lycEPc1OWHo9MnWyrR9bsQly9bz8DF_WQ/edit?tab=t.mgn8f5xypce3#heading=h.adilz5czzu8m).
+- **Painting waveform lost:** from the workspace root, run `python -m kexp.control.misc.painting_rf upload` to see what will be sent, then `python -m kexp.control.misc.painting_rf upload --yes` to upload it (70 kHz, 1 Vpp, High Z, external AM at 100 %; it refuses any amplitude above 1 Vpp and never touches the BNC). Then check with `python -m kexp.control.misc.painting_rf`. The AM null is near −4.99 V on the painting DAC. Notes: [switch to Keysight (2026-08-10)](https://docs.google.com/document/d/11tzbmMhPQ-lycEPc1OWHo9MnWyrR9bsQly9bz8DF_WQ/edit?tab=t.mgn8f5xypce3#heading=h.adilz5czzu8m).
 - **Preci at 0 A:** this happened on 2026-12-11. It snapped back to 0 A after being turned up, because its chiller had turned off. Fix the chiller first.
 - **Planned outage:** turn the Preci off beforehand.
 
